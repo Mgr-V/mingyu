@@ -8,6 +8,7 @@ import {
   FolderPlus,
   Info,
   LayoutGrid,
+  LogOut,
   Monitor,
   Moon,
   RefreshCw,
@@ -20,6 +21,7 @@ import { formatBirthTimeText, type PersonalCase } from '../../web/workspace/case
 import { subscribeDisplayThemeMode } from '../hooks/useWorkspacePreferences';
 import { getDisplayThemePreference, setDisplayThemeMode, type DisplayThemePreference } from '../workspace-catalog';
 import { ThemeModePicker } from './ThemeModePicker';
+import { logoutFamily } from '../../family/logout';
 import { Badge, Button, Card, PageHeader } from '../../components/ui/index';
 
 export interface MePageProps {
@@ -193,6 +195,8 @@ export function MePage({
           <ThemeModePicker value={mode} onChange={changeMode} />
         </div>
         {settings.map(({ label, onClick, ...row }) => onClick && <MeRow key={label} label={label} onClick={onClick} {...row} />)}
+        {typeof __MINGYU_FAMILY_MODE__ !== 'undefined' && __MINGYU_FAMILY_MODE__ &&
+          <MeRow icon={LogOut} label="退出登录" onClick={logoutFamily} />}
       </Card>
     </div>
   );

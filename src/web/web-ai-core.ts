@@ -98,7 +98,52 @@ export function readAiSetting(key: keyof typeof WEB_AI_STORAGE_KEYS): string | n
   }
 }
 
-export const getWebAiMode = (): WebAiMode => readAiSetting('mode') === 'builtin' ? 'builtin' : 'custom';
+// The family default belongs to this page only. A saved choice always wins,
+// including profiles created before the mode key was introduced.
+let familyBuiltinAvailable = false;
+
+function savedWebAiMode(): WebAiMode | undefined {
+  try {
+    const storage = readAiValues();
+    const keys = WEB_AI_STORAGE_KEYS;
+    const mode = storage.getItem(keys.mode);
+    if (mode === 'builtin') return 'builtin';
+    if (mode !== null || typeof __MINGYU_FAMILY_MODE__ === 'undefined' || !__MINGYU_FAMILY_MODE__) return 'custom';
+    if (storage.getItem(keys.enabled) === 'false') return 'custom';
+    if ([keys.baseUrl, keys.model, keys.apiKey, keys.credentials, keys.activeProfileId]
+      .some(key => storage.getItem(key)?.trim())) return 'custom';
+    const profiles = storage.getItem(keys.profiles)?.trim();
+    if (profiles && profiles !== '[]') return 'custom';
+    return undefined;
+  } catch {
+    // A blocked storage read cannot establish that the visitor has no preferences.
+    return 'custom';
+  }
+}
+
+export const getWebAiMode = (): WebAiMode => savedWebAiMode() ?? (familyBuiltinAvailable ? 'builtin' : 'custom');
+
+export function watchFamilyAiDefault(check: (signal: AbortSignal) => Promise<{ builtinEnabled: boolean }>) {
+  if (typeof window === 'undefined' || savedWebAiMode() !== undefined) return;
+  let pending: AbortController | undefined;
+  const refresh = async () => {
+    pending?.abort();
+    if (savedWebAiMode() !== undefined) return;
+    const controller = new AbortController();
+    pending = controller;
+    const { builtinEnabled } = await check(controller.signal).catch(() => ({ builtinEnabled: false }));
+    if (controller.signal.aborted || savedWebAiMode() !== undefined || familyBuiltinAvailable === builtinEnabled) return;
+    familyBuiltinAvailable = builtinEnabled;
+    notifyWebAiChanged();
+  };
+  void refresh();
+  window.addEventListener('online', refresh);
+  return () => {
+    pending?.abort();
+    window.removeEventListener('online', refresh);
+    familyBuiltinAvailable = false;
+  };
+}
 
 export function isWebAiStorageChange(key: string | null): boolean {
   return key === null || key === WEB_AI_PENDING_WRITE_KEY ||

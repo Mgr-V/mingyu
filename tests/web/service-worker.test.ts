@@ -340,6 +340,26 @@ describe("service worker", () => {
     assert.equal(liveSw.buckets.has(SHELL), true);
   });
 
+  test('家庭登录和注销绕过离线缓存，登录锁定及过期均不得回退到工作台', async () => {
+    let locked = false;
+    const sw = startWorker(() => {
+      if (!locked) throw Error('offline');
+      return new Response('locked', { status: 503, headers: { 'x-mingyu-locked': '1' } });
+    });
+    const putShell = (until: number) => sw.put(SHELL, '/index.html', new Response(HTML, {
+      headers: { 'content-type': 'text/html', 'x-mingyu-session-until': String(until) },
+    }));
+    for (const path of ['login', 'logout', 'session']) {
+      assert.equal(sw.fetch('/_family/' + path, { mode: 'navigate' }), undefined);
+    }
+    putShell(Date.now() - 1000);
+    assert.equal((await sw.fetch('/', { mode: 'navigate' }))?.status, 401);
+    putShell(Date.now() + 60_000);
+    assert.equal(await (await sw.fetch('/', { mode: 'navigate' }))?.text(), HTML);
+    locked = true;
+    assert.equal(await (await sw.fetch('/', { mode: 'navigate' }))?.text(), 'locked');
+  });
+
   test('offline navigation and manifest use the installed shell while API, MCP, and downloads bypass caching', async () => {
     let mode: 'online' | 'offline' | 'unavailable' | 'wrong-type' = 'online';
     const sw = startWorker((url) => {

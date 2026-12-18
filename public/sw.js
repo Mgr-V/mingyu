@@ -111,6 +111,7 @@ async function networkFirst(request, fallback, timeout = 3000) {
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(request, { signal: controller.signal });
+    if (response.headers.get('x-mingyu-locked')) return response;
     if (response.status < 500 && (response.status >= 400 || validAsset(fallback, response))) return response;
   } catch {
     // A failed or slow connection falls back to the installed shell.
@@ -119,6 +120,12 @@ async function networkFirst(request, fallback, timeout = 3000) {
   }
   try {
     const hit = await (await caches.open(SHELL_CACHE)).match(fallback);
+    const expires = hit?.headers.get('x-mingyu-session-until');
+    if (fallback === INDEX_URL && expires !== null && expires !== undefined && !(Number(expires) > Date.now())) {
+      return new Response('家庭登录已到期，请联网后刷新登录。', {
+        status: 401, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+      });
+    }
     if (validAsset(fallback, hit)) return hit;
   } catch (error) {
     console.warn('[pwa] Offline shell read failed', error);
@@ -280,6 +287,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const { origin, pathname, search } = new URL(request.url);
   if (request.method !== 'GET' || origin !== self.location.origin) return;
+  if (pathname.startsWith('/_family/')) return;
   if (pathname === '/_mingyu/remote-image') {
     event.respondWith(request.destination === 'image' ? remoteImage(new URL(request.url)) : notFound());
     return;

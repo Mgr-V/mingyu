@@ -3,6 +3,7 @@ import { BookOpen, Bot, Clock, Database, FileText, Info, Palette, RotateCcw } fr
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../../../components/ui/index';
 import { MOBILE_TOPBAR_LEFT_CLASS, MobileBackButton } from '../shared/MobileTopBar';
 import type { SettingsPageId } from '../SettingsModal';
+import { logoutFamily } from '../../../family/logout';
 
 const SETTINGS_PAGES: ReadonlyArray<{
   id: SettingsPageId;
@@ -32,8 +33,10 @@ export function renderSettingsDialog({ open, activePage, onPageChange, onClose, 
             <MobileBackButton ariaLabel="返回" onClick={onClose} className="min-[680px]:hidden" />
             <DialogTitle id="workspace-settings-title" className="truncate text-[14.5px] font-extrabold text-foreground min-[680px]:text-base">设置</DialogTitle>
           </div>
-          <div className="flex items-center gap-1 min-[680px]:hidden">
-            <Button variant="ghost" size="icon" className="size-9" aria-label="恢复默认设置" title="恢复默认" onClick={onReset}>
+          <div className="ml-auto flex items-center gap-1">
+            {typeof __MINGYU_FAMILY_MODE__ !== 'undefined' && __MINGYU_FAMILY_MODE__ &&
+              <Button variant="ghost" size="sm" onClick={logoutFamily}>退出登录</Button>}
+            <Button variant="ghost" size="icon" className="size-9 min-[680px]:hidden" aria-label="恢复默认设置" title="恢复默认" onClick={onReset}>
               <RotateCcw className="size-4" aria-hidden="true" />
             </Button>
           </div>

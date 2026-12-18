@@ -14,7 +14,7 @@ import { resolveBrandConfig } from './src/brand-config';
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, rootDir, 'VITE_');
   const brand = resolveBrandConfig(env);
   return {
@@ -30,6 +30,7 @@ export default defineConfig(({ mode }) => {
       swVersionStampPlugin(rootDir),
     ],
     define: {
+      __MINGYU_FAMILY_MODE__: JSON.stringify(command === 'build'),
       __MINGYU_BROWSER_ASSETS__: 'true',
       __MINGYU_SCHOOL_IDS__: JSON.stringify(buildSchoolIdentifiers()),
       __MINGYU_WORKER_ASSETS__: 'false',
