@@ -5,6 +5,10 @@ import { isJsonObject } from '../lib/ai-completion-tool-data';
 export interface BuiltinAiEnvironment {
   AI_BUILTIN_ENABLED?: string;
   AI_API_KEY?: string;
+  AI_NAME?: string;
+  AI_TOOLS?: string;
+  [key: `AI_API_KEY_${number}` | `AI_BASE_URL_${number}` | `AI_MODEL_${number}` |
+    `AI_NAME_${number}` | `AI_TOOLS_${number}` | `AI_FALLBACK_MODEL_${number}`]: string | undefined;
   AI_ACCESS_TOKEN?: string;
   AI_REQUIRE_TOKEN?: string;
   AI_ALLOW_INSECURE_HTTP?: string;

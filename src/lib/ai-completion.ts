@@ -107,6 +107,7 @@ export async function decodeCompletion(
   fetcher: typeof fetch,
   agent: boolean,
   connectTimeoutMs = CONNECT_TIMEOUT_MS,
+  idleTimeoutMs = STREAM_IDLE_TIMEOUT_MS,
 ): Promise<StreamAgentTurnResult> {
   const controller = new AbortController();
   const signal = callerSignal ? AbortSignal.any([controller.signal, callerSignal]) : controller.signal;
@@ -136,7 +137,7 @@ export async function decodeCompletion(
 
   const progress = () => {
     clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => controller.abort(timeout('模型流长时间没有进展，已保留收到的内容。')), STREAM_IDLE_TIMEOUT_MS);
+    idleTimer = setTimeout(() => controller.abort(timeout('模型流长时间没有进展，已保留收到的内容。')), idleTimeoutMs);
   };
   const rejectToolBatch = (reason: string) => {
     // Discard the round before exposing a partial batch for execution.

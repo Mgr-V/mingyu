@@ -93,7 +93,8 @@ export async function runAgentTurn(params: {
   signal?.throwIfAborted();
   const cfg = params.config ?? readWebAiConfig();
   const origin = normalizeAgentProviderOrigin(cfg);
-  const requiresToolReasoning = /(?:^|\/)deepseek-(?:reasoner|v4-pro|v4-flash|flash)$/i.test(cfg.model.trim());
+  const requiresToolReasoning = cfg.builtinEffort !== 'none'
+    && /(?:^|\/)deepseek-(?:reasoner|v4-pro|v4-flash(?:-vision-exp)?|flash)$/i.test(cfg.model.trim());
   const localRouterHint = await buildLocalRouterHintForAgent(params.userText);
   signal?.throwIfAborted();
   const readAllowedCaseIds = () => {

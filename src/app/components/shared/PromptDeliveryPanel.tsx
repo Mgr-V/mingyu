@@ -4,6 +4,7 @@ import { Button, CopyButton, Textarea } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import type { SupplementaryInfoValues } from '../../../web/workspace/supplementary-info';
 import { ExternalAiShareButtons } from './ExternalAiShareButtons';
+import { BuiltinAiProfileSelect } from './BuiltinAiProfileSelect';
 import { PromptSettingRow, renderMobilePromptDeliveryView } from './MobilePromptDeliveryView';
 import { PromptContextDrawer } from './PromptContextDrawer';
 import { usePromptDelivery } from './usePromptDelivery';
@@ -63,6 +64,7 @@ export function PromptDeliveryPanel(props: PromptDeliveryPanelProps) {
   const isMobile = useIsMobileViewport();
   const delivery = usePromptDelivery(props);
   const { previewOpen, previewVisible, share, questionField, contextDrawer } = delivery;
+  const alerts = <><BuiltinAiProfileSelect recoveryOnly />{notice}</>;
   const isDock = variant === 'dock';
   const hasTierSelector = Boolean(tiers && tiers.length > 1 && onChangeTier);
 
@@ -166,7 +168,7 @@ export function PromptDeliveryPanel(props: PromptDeliveryPanelProps) {
   if (isMobile) {
     return renderMobilePromptDeliveryView({
       hasTierSelector, tierGroup, promptMeta, settingRows, previewToggleButton, delivery,
-      shareKey, notice, clearQuestionButton, inspirationButton,
+      shareKey, notice: alerts, clearQuestionButton, inspirationButton,
     });
   }
 
@@ -253,7 +255,7 @@ export function PromptDeliveryPanel(props: PromptDeliveryPanelProps) {
         </div>
       ) : null}
 
-      {notice}
+      {alerts}
 
       <div className={isDock ? 'live-dock-question-box' : 'workspace-question-composer-box grid [gap:9px]'}>
         <div className="relative">

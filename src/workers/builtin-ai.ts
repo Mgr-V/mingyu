@@ -1,4 +1,4 @@
-import { BUILTIN_CHAT_MAX_RAW_MESSAGES, BUILTIN_CHAT_REQUEST_BYTES, BuiltinChatSizeError, fitBuiltinChatMessages, type AiMessage } from '../ai';
+import { BUILTIN_CHAT_MAX_RAW_MESSAGES, BUILTIN_CHAT_REQUEST_BYTES, BuiltinChatSizeError, extendedReasoning, fitBuiltinChatMessages, type AiMessage } from '../ai';
 import { DomainError } from '../core/domain-error-base';
 import { readStreamWithLimit } from '../lib/limited-stream';
 import {
@@ -9,17 +9,30 @@ import {
   isBuiltinAiConfigured,
   mergeLeadingSystemMessages,
   parseHttpOrigin,
-  resolveBuiltinModels,
   resolveBuiltinStreamMode,
   type BuiltinAiEnvironment,
 } from './builtin-ai-policy';
 import { MAX_AI_STREAM_BYTES, proxyEventStream } from './builtin-ai-stream';
+import { builtinProviders } from './builtin-ai-profiles';
+import { prepareBuiltinAgent } from './builtin-ai-agent';
+import { completionOptions, reasoningPolicy, selectedEffort } from './builtin-ai-effort';
 
 export { isBuiltinAiConfigured, parseHttpOrigin, type BuiltinAiEnvironment };
 
 const TOTAL_AI_DEADLINE_MS = 90_000;
 const PRIMARY_ATTEMPT_TIMEOUT_MS = 40_000;
 const PRIMARY_NONSTREAM_TIMEOUT_MS = 28_000;
+
+function prepareReading(raw: unknown[], prefix: string) {
+  const messages = raw.filter((m): m is AiMessage => {
+    if (!m || typeof m !== 'object' || !('role' in m) || !('content' in m)) return false;
+    return (m.role === 'system' || m.role === 'user' || m.role === 'assistant')
+      && typeof m.content === 'string' && !!m.content.trim();
+  }).map(({ role, content }) => ({ role, content }));
+  if (!messages.length) throw new DomainError('INPUT_VALIDATION_ERROR', '对话消息不能为空。');
+  if (prefix) messages.unshift({ role: 'system', content: prefix });
+  return { messages: fitBuiltinChatMessages(mergeLeadingSystemMessages(messages), BUILTIN_CHAT_REQUEST_BYTES) };
+}
 
 export async function handleBuiltinAi(
   request: Request,
@@ -32,9 +45,10 @@ export async function handleBuiltinAi(
     readBody: (request: Request) => Promise<unknown>;
   },
 ): Promise<Response> {
+  const { configured, error, upstreamUrl } = builtinAiAvailability(request, env, tokenValidated);
+  const providers = upstreamUrl ? builtinProviders(env, upstreamUrl) : [];
   if (statusOnly) {
-    const { configured, error } = builtinAiAvailability(request, env, tokenValidated);
-    const [, ...fallbackModels] = resolveBuiltinModels(env);
+    const fallbackModel = providers[0]?.models[1];
     return json({
       builtinEnabled: configured,
       configured,
@@ -42,13 +56,15 @@ export async function handleBuiltinAi(
       ...(configured && tokenValidated ? { tokenRequired: true } : {}),
       ...(error ? { reason: error.message } : {}),
       ...(configured && env.AI_MODEL?.trim() ? { model: env.AI_MODEL.trim() } : {}),
-      ...(configured && fallbackModels.length > 0 ? { fallbackModel: fallbackModels[0] } : {}),
+      ...(providers.length ? { profiles: providers.map(p => p.profile) } : {}),
+      ...(fallbackModel ? { fallbackModel } : {}),
     }, 200, { vary: 'Origin, Sec-Fetch-Site' });
   }
-  const { error, upstreamUrl } = builtinAiAvailability(request, env, tokenValidated);
   if (error) return respondError(error);
   try {
-    const body = (await readBody(request)) as { messages?: unknown; max_tokens?: unknown };
+    const body = (await readBody(request)) as {
+      messages?: unknown; max_tokens?: unknown; profileId?: unknown; agent?: unknown; enableTools?: unknown; effort?: unknown;
+    };
     const rawMessages = body?.messages;
     if (!Array.isArray(rawMessages)) {
       throw new DomainError('INPUT_VALIDATION_ERROR', '对话消息不能为空。');
@@ -56,31 +72,30 @@ export async function handleBuiltinAi(
     if (rawMessages.length > BUILTIN_CHAT_MAX_RAW_MESSAGES) {
       throw new BuiltinChatSizeError(`内置 AI 单次请求最多接收 ${BUILTIN_CHAT_MAX_RAW_MESSAGES} 条对话消息。`);
     }
-    const messages = rawMessages.filter(
-      (m): m is AiMessage =>
-        Boolean(m) &&
-        typeof m === 'object' &&
-        typeof (m as { role?: unknown }).role === 'string' &&
-        ['system', 'user', 'assistant'].includes(String((m as { role?: unknown }).role)) &&
-        typeof (m as { content?: unknown }).content === 'string' &&
-        Boolean((m as { content: string }).content.trim()),
-    ).map(({ role, content }) => ({ role, content }));
-    if (messages.length === 0) {
-      return respondError(new DomainError('INPUT_VALIDATION_ERROR', '对话消息不能为空。'));
+    const profileId = body.profileId === undefined ? '1' : body.profileId;
+    const provider = providers.find(p => p.profile.id === profileId);
+    if (!provider) {
+      throw new DomainError('INPUT_VALIDATION_ERROR', '内置 AI 方案不可用，请刷新后重新选择。', { path: 'profileId' });
     }
+    const agent = body.agent === true;
+    if (agent && !provider.profile.tools) throw new DomainError('FORBIDDEN', '此方案未开启工具对话。');
+    const policy = reasoningPolicy(provider.profile.model);
+    const effort = selectedEffort(policy, body.effort);
+    const prefix = env.AI_SYSTEM_PROMPT?.trim() ?? '';
+    const outbound = agent
+      ? prepareBuiltinAgent(rawMessages, prefix, body.enableTools === true, effort !== 'none' && policy?.api !== 'gpt')
+      : prepareReading(rawMessages, prefix);
     const maxTokens = builtinMaxTokens(body.max_tokens, env.AI_MAX_TOKENS);
-    const candidates = resolveBuiltinModels(env);
-    const streamMode = resolveBuiltinStreamMode(env.AI_STREAM_MODE);
+    // Tool conversations carry model-specific signatures and must stay on one model.
+    const candidates = agent ? [provider.profile.model] : provider.models;
+    const streamMode = agent ? 'stream' : resolveBuiltinStreamMode(env.AI_STREAM_MODE);
     // Validate AI_TEMPERATURE up front so invalid configuration returns 500 immediately.
     builtinTemperature(env.AI_TEMPERATURE, candidates[0]);
-    const systemPrefix = env.AI_SYSTEM_PROMPT?.trim();
-    const outboundMessages = fitBuiltinChatMessages(
-      mergeLeadingSystemMessages(systemPrefix ? [{ role: 'system', content: systemPrefix }, ...messages] : messages),
-      BUILTIN_CHAT_REQUEST_BYTES,
-    );
 
-    const deadlineAt = Date.now() + TOTAL_AI_DEADLINE_MS;
-    const deadline = AbortSignal.timeout(TOTAL_AI_DEADLINE_MS);
+    // More time for explicitly selected deep reasoning, without raising the token cap.
+    const multiplier = extendedReasoning(effort) ? 2 : 1;
+    const deadlineAt = Date.now() + TOTAL_AI_DEADLINE_MS * multiplier;
+    const deadline = AbortSignal.timeout(TOTAL_AI_DEADLINE_MS * multiplier);
     const overallSignal = AbortSignal.any([request.signal, deadline]);
     let lastError: DomainError | undefined;
 
@@ -94,7 +109,7 @@ export async function handleBuiltinAi(
       const candidateModel = candidates[index];
       const hasNext = index < candidates.length - 1;
       const useStream = streamMode === 'stream' || (streamMode === 'fallback-stream' && !hasNext);
-      const attemptTimeoutMs = useStream ? PRIMARY_ATTEMPT_TIMEOUT_MS : PRIMARY_NONSTREAM_TIMEOUT_MS;
+      const attemptTimeoutMs = (useStream ? PRIMARY_ATTEMPT_TIMEOUT_MS : PRIMARY_NONSTREAM_TIMEOUT_MS) * multiplier;
       const attemptController = hasNext ? new AbortController() : undefined;
       const attemptTimer = attemptController
         ? setTimeout(
@@ -110,18 +125,17 @@ export async function handleBuiltinAi(
       try {
         let upstream: Response;
         try {
-          upstream = await fetch(upstreamUrl, {
+          upstream = await fetch(provider.url, {
             method: 'POST',
             headers: {
               'content-type': 'application/json',
-              authorization: `Bearer ${env.AI_API_KEY!.trim()}`,
+              authorization: `Bearer ${provider.key}`,
             },
             body: JSON.stringify({
               model: candidateModel,
-              messages: outboundMessages,
+              ...outbound,
               stream: useStream,
-              max_tokens: maxTokens,
-              ...(temperature !== undefined ? { temperature } : {}),
+              ...completionOptions(policy, reasoningPolicy(candidateModel), effort, maxTokens, temperature),
             }),
             redirect: 'manual',
             signal: attemptSignal,

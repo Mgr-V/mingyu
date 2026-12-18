@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { BUILTIN_AI_BASE_URL } from '../../../ai';
 import { subscribePageHideRescue } from '../../../lib/page-lifecycle';
-import { isWebAiConfigured, isWebAiEnabled, readWebAiConfig } from '../../../web/web-ai';
+import { getActiveBuiltinAiProfile, isWebAiConfigured, isWebAiEnabled, readWebAiConfig } from '../../../web/web-ai';
 import { useWorkspaceModals } from '../../contexts/WorkspaceModalContext';
 import { useBuiltinAiModel } from '../../hooks/useBuiltinAiModel';
 import type { AiChatMessage } from './AiReadingBlocks';
@@ -121,6 +121,11 @@ export function useChartReadingController({
   ) {
     const currentConfig = readWebAiConfig();
     if (!ready || !isWebAiEnabled() || !isWebAiConfigured(currentConfig) || isActive() || (stale && !restart)) return;
+    // Capture the chosen profile before callbacks can switch the active request settings.
+    const builtin = currentConfig.baseUrl === BUILTIN_AI_BASE_URL;
+    const profile = builtin ? getActiveBuiltinAiProfile() : undefined;
+    const model = profile && profile.name !== profile.model ? `${profile.name} · ${profile.model}`
+      : builtin && currentConfig.model === 'builtin' ? '' : currentConfig.model.trim();
     const base = baseOverride ?? (restart ? [] : memory.turns);
     if (restart || base.length === 0) runtime.activeKey = readingKey;
     const targetKey = runtime.activeKey ?? readingKey;
@@ -138,7 +143,6 @@ export function useChartReadingController({
     }
     runtime.lastAttempt = { question, displayContent, restart, baseTurns: base };
     onEngage?.();
-    const model = currentConfig.baseUrl === BUILTIN_AI_BASE_URL ? '' : currentConfig.model.trim();
     void run(currentConfig, toChartReadingMessages(nextPrompt, nextContext, turns), (frame) => {
       if (frame.phase === 'started') {
         runtime.activeStream = {
@@ -147,7 +151,7 @@ export function useChartReadingController({
         };
         setSignature(boardSignature);
         setStatus('正在等待模型回复…');
-        setVisible([...turns, { role: 'assistant', content: '', status: 'streaming' }]);
+        setVisible([...turns, { role: 'assistant', content: '', model, status: 'streaming' }]);
         return;
       }
       const reply: AiChatMessage = {

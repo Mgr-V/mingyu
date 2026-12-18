@@ -5,7 +5,7 @@ import { Button, Card, PageHeader, Textarea } from '../../components/ui/index';
 import { toast } from '../../components/ui/toast';
 import { createClientId } from '../../lib/client-id';
 import { subscribePageHideRescue } from '../../lib/page-lifecycle';
-import { formatWebAiModelLabel, isWebAiEnabled, readWebAiConfig } from '../../web/web-ai';
+import { formatWebAiModelLabel, isWebAiConfigured, isWebAiEnabled, readWebAiConfig } from '../../web/web-ai';
 import type { PersonalCase } from '../../web/workspace/cases-store';
 import {
   buildTimeReversePrompt,
@@ -25,6 +25,7 @@ import { TimeReverseClues } from '../views/TimeReverseClues';
 import type { PersonRole } from './person/person-form-helpers';
 import { buildTimeReverseReadingKey, saveChartReadingMemory } from './shared/chart-reading-persistence';
 import { useStreamingChartReading } from './shared/useStreamingChartReading';
+import { BuiltinAiControls } from './shared/BuiltinAiProfileSelect';
 import { TimeReverseResultPanel } from './time-reverse/TimeReverseResultPanel';
 import {
   flushTimeReverseStreamSnapshot,
@@ -82,7 +83,7 @@ export function TimeReversePage({
   const reading = useStreamingChartReading(() => {
     setWebAiEnabledState(isWebAiEnabled());
     setAiConfig(readWebAiConfig());
-  });
+  }, true);
   const { isStreaming } = reading;
 
   React.useLayoutEffect(() => {
@@ -114,7 +115,7 @@ export function TimeReversePage({
 
   const filledCount = React.useMemo(() => countFilledTimeReverseClues(draft), [draft]);
   const hasDate = React.useMemo(() => hasValidBirthDateForCandidates(draft.known), [draft.known]);
-  const aiConfigured = Boolean(webAiEnabled && aiConfig.baseUrl.trim() && aiConfig.model.trim());
+  const aiConfigured = webAiEnabled && isWebAiConfigured(aiConfig);
 
   const handleOpenPlaceModal = () => {
     birthPlaceModal.open({
@@ -313,6 +314,7 @@ export function TimeReversePage({
           className="workspace-ui-control min-h-[80px] w-full rounded-xl border border-border bg-card p-3 text-[13.5px] font-normal text-card-foreground" />
       </label>
       <div className="flex flex-wrap items-center gap-2.5">
+        <BuiltinAiControls disabled={isStreaming || isComputing} />
         <Button variant="primary" size="lg" disabled={isComputing || (aiConfigured && isStreaming)}
           onClick={() => void generate(aiConfigured)} className="flex-1 sm:flex-none">
           {aiConfigured ? <Bot className="size-4" aria-hidden="true" /> : <Sparkles className="size-4" aria-hidden="true" />}

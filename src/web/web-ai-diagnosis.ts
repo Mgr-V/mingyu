@@ -1,6 +1,5 @@
-import { BUILTIN_AI_BASE_URL, builtinAiTokenHeaders, listModels, type AiConfig } from '../ai';
-import { optionalString } from './browser-storage';
-import { normalizeWebAiDraft, readBuiltinAiToken } from './web-ai-core';
+import { listModels, type AiConfig } from '../ai';
+import { normalizeWebAiDraft } from './web-ai-core';
 
 export interface AiConnectionDiagnosis {
   ok: boolean;
@@ -9,61 +8,6 @@ export interface AiConnectionDiagnosis {
   modelFound?: boolean;
   message: string;
   hint?: string;
-}
-
-export interface BuiltinAiStatus {
-  builtinEnabled: boolean;
-  model?: string;
-  tokenRequired?: boolean;
-  reason?: string;
-}
-
-let cachedBuiltinAiModel: string | undefined;
-
-export function getCachedBuiltinAiModel(): string | undefined {
-  return cachedBuiltinAiModel;
-}
-
-export function clearCachedBuiltinAiModel(): void {
-  cachedBuiltinAiModel = undefined;
-}
-
-export function formatWebAiModelLabel(
-  config: Pick<AiConfig, 'baseUrl' | 'model'>,
-  builtinModel?: string,
-): string {
-  const raw = config.model.trim();
-  if (config.baseUrl.trim() === BUILTIN_AI_BASE_URL || raw === 'builtin') {
-    return builtinModel?.trim() || cachedBuiltinAiModel || '站内模型';
-  }
-  return raw || 'AI 解读';
-}
-
-export async function fetchBuiltinAiStatus(
-  fetcher: typeof fetch = fetch,
-  token = readBuiltinAiToken(),
-  signal?: AbortSignal,
-): Promise<BuiltinAiStatus> {
-  try {
-    const res = await fetcher('/api/ai/status', {
-      cache: 'no-store', credentials: 'same-origin', redirect: 'error', headers: builtinAiTokenHeaders(token), signal,
-    });
-    if (!res.ok && res.status !== 401) return { builtinEnabled: false };
-    const data = (await res.json()) as {
-      builtinEnabled?: unknown; available?: unknown; model?: unknown; tokenRequired?: unknown; reason?: unknown;
-    };
-    const model = optionalString(data.model)?.trim();
-    const available = res.ok && (data.available ?? data.builtinEnabled) === true;
-    cachedBuiltinAiModel = available && model ? model : undefined;
-    return {
-      builtinEnabled: available,
-      ...(available && model && { model }),
-      ...(data.tokenRequired === true ? { tokenRequired: true } : {}),
-      ...(typeof data.reason === 'string' ? { reason: data.reason } : {}),
-    };
-  } catch {
-    return { builtinEnabled: false };
-  }
 }
 
 const HTTP_DIAGNOSES: ReadonlyArray<readonly [status: string, diagnosis: Pick<AiConnectionDiagnosis, 'message' | 'hint'>]> = [

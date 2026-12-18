@@ -1,5 +1,8 @@
 import * as React from 'react';
-import { fetchBuiltinAiStatus, isWebAiConfigured, isWebAiEnabled, subscribeWebAiConfig, watchFamilyAiDefault } from '../../web/web-ai';
+import {
+  fetchBuiltinAiStatus, isWebAiConfigured, isWebAiEnabled, readAiSetting, readBuiltinAiToken,
+  subscribeWebAiConfig, watchFamilyAiDefault,
+} from '../../web/web-ai';
 import { useAgentChat } from './useAgentChat';
 import type { useWorkspaceRouteState } from './useWorkspaceRouteState';
 import type { useCasesStore } from './useCasesStore';
@@ -23,7 +26,32 @@ export function useWorkspaceChat(
     const syncWebAiReady = () => setWebAiReady(readWebAiReady());
     return subscribeWebAiConfig(syncWebAiReady);
   }, []);
-  React.useEffect(() => watchFamilyAiDefault(signal => fetchBuiltinAiStatus(fetch, undefined, signal)), []);
+  React.useEffect(() => {
+    // Discovery for new visitors is separate from refreshing an existing
+    // choice, which must work after a reload and after switching tabs.
+    const stopDefault = watchFamilyAiDefault(signal => fetchBuiltinAiStatus(fetch, undefined, signal));
+    let checkedToken: string | undefined;
+    let pending: AbortController | undefined;
+    const sync = () => {
+      const token = readAiSetting('mode') === 'builtin' && readAiSetting('enabled') !== 'false' ? readBuiltinAiToken() : undefined;
+      if (token === checkedToken) return;
+      checkedToken = token;
+      pending?.abort();
+      if (token === undefined) return;
+      pending = new AbortController();
+      void fetchBuiltinAiStatus(fetch, token, pending.signal);
+    };
+    const online = () => { checkedToken = undefined; sync(); };
+    const unsubscribe = subscribeWebAiConfig(sync);
+    sync();
+    window.addEventListener('online', online);
+    return () => {
+      pending?.abort();
+      unsubscribe();
+      stopDefault?.();
+      window.removeEventListener('online', online);
+    };
+  }, []);
   const chat = useAgentChat({
     initialChatSessionId: initialLocation.chatSessionId,
     activeRoute,

@@ -162,6 +162,9 @@ export function AiMessageList({
               ) : null}
               {msg.content && !isStreaming ? (
                 <div className="mt-1.5 flex items-center justify-end gap-2">
+                  {msg.model && msg.model !== 'builtin' && (
+                    <span className="mr-auto min-w-0 truncate text-xs text-muted-foreground" title={msg.model}>{msg.model}</span>
+                  )}
                   <CopyButton
                     variant="inline"
                     showIcon
@@ -318,7 +321,7 @@ export function AiFollowupComposer({
         }}
       />
       <div className="flex items-center justify-between gap-2">
-        {leftAction ? <div className="flex shrink-0 items-center">{leftAction}</div> : <div />}
+        {leftAction ? <div className="flex min-w-0 flex-wrap items-center gap-1.5">{leftAction}</div> : <div />}
         <div className={cn('flex shrink-0 items-center', isDock && 'live-dock-chat-send')}>
           {actionButton}
         </div>

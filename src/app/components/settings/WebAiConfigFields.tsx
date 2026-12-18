@@ -3,7 +3,8 @@ import { Bot, Check, ChevronDown, PlugZap, Plus, RefreshCw, X } from 'lucide-rea
 import { BUILTIN_AI_HINT } from '../../../brand-config';
 import { Badge, Button, Input } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
-import { AI_PROVIDER_PRESETS, type BuiltinAiStatus, type WebAiMode, type AiConfigProfile, type readCustomWebAiConfig } from '../../../web/web-ai';
+import { AI_PROVIDER_PRESETS, getActiveBuiltinAiProfile, readBuiltinAiProfiles, type BuiltinAiStatus, type WebAiMode, type AiConfigProfile, type readCustomWebAiConfig } from '../../../web/web-ai';
+import { BuiltinAiControls } from '../shared/BuiltinAiProfileSelect';
 
 export type RequestKind = 'list' | 'test';
 export type MessageTone = 'muted' | 'good' | 'warn';
@@ -46,8 +47,11 @@ export function renderWebAiConfigFields({
   const query = model.trim().toLowerCase();
   const visibleModels = menu === 'filtered' ? models.filter(name => name.toLowerCase().includes(query)) : models;
   const builtin = saved.mode === 'builtin';
+  const active = builtin ? getActiveBuiltinAiProfile() : undefined;
+  const missing = builtin && builtinStatus.builtinEnabled && !active && readBuiltinAiProfiles().length > 0;
+  const builtinModel = active?.model ?? builtinStatus.model;
   const canClear = saved.ready || baseUrl.trim() || apiKey.trim() || model.trim() || saved.token;
-  const ready = saved.ready && (!builtin || builtinStatus.builtinEnabled);
+  const ready = saved.ready && !missing && (!builtin || builtinStatus.builtinEnabled);
   const showModes = BUILTIN_AI_HINT || builtin || builtinStatus.builtinEnabled || builtinStatus.tokenRequired;
 
   return (
@@ -69,9 +73,10 @@ export function renderWebAiConfigFields({
         </div>}
         {builtin ? (
           <>
-            <p className="text-xs text-content-secondary">
-              {builtinStatus.builtinEnabled
-                ? `当前使用站内内置模型${builtinStatus.model ? `（${builtinStatus.model}）` : ''}，用于盘面与运势解读。`
+            {builtinStatus.builtinEnabled && <BuiltinAiControls fullWidth />}
+            <p role={missing ? 'status' : undefined} className={cn('text-xs', missing ? 'text-[var(--danger-text)]' : 'text-content-secondary')}>
+              {missing ? '原来的站内 AI 方案已停用，请重新选择。' : builtinStatus.builtinEnabled
+                ? `当前使用站内内置模型${builtinModel ? `（${builtinModel}）` : ''}，支持盘面与运势解读${active?.tools ? '、工具对话' : ''}。`
                 : builtinStatus.reason ?? (builtinStatus.tokenRequired ? '请输入有效的站点访问令牌。' : '站内内置 AI 暂不可用。')}
             </p>
             <label className={fieldClass}>站点访问令牌{builtinStatus.tokenRequired ? '' : '（可选）'}

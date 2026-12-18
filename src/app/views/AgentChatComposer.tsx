@@ -7,6 +7,10 @@ import { Button } from '../../components/ui/button';
 import { Textarea } from '../../components/ui/input';
 import * as React from 'react';
 import { cn } from '../../lib/utils';
+import { readBuiltinAiProfiles } from '../../web/web-ai';
+
+const BuiltinAiControls = React.lazy(() => import('../components/shared/BuiltinAiProfileSelect')
+  .then(({ BuiltinAiControls }) => ({ default: BuiltinAiControls })));
 
 function ComposerCasePicker({
   cases,
@@ -153,7 +157,7 @@ export function AgentChatComposer({
   const disabled = useLocalRouter ? isLocalRouting : !configured;
   const placeholder = useLocalRouter ? '输入想问的事，或贴入生辰…'
     : configured ? '输入想问的事…'
-    : isBuiltinMode ? '站内内置 AI 仅支持盘面解读；多轮对话请配置自定义接口'
+    : isBuiltinMode ? '请切换到支持工具调用的站内方案，或配置自定义接口'
     : '请先在「设置 → AI 模型」配置模型后使用';
 
   return (
@@ -228,7 +232,10 @@ export function AgentChatComposer({
             isHomeHero ? 'mt-2 pt-0.5' : 'mt-1 min-[680px]:mt-2 pt-1',
           )}
         >
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex min-w-0 flex-[1_1_150px] flex-wrap items-center gap-1.5">
+            {isBuiltinMode && readBuiltinAiProfiles().length > 0 && <React.Suspense fallback={null}>
+              <BuiltinAiControls toolsOnly={!useLocalRouter} disabled={isRunning || isLocalRouting} />
+            </React.Suspense>}
             {cases.length > 0 ? (
               <ComposerCasePicker
                 cases={cases}
@@ -262,7 +269,7 @@ export function AgentChatComposer({
             ) : null}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             {isRunning ? (
               <Button
                 variant="secondary"

@@ -9,6 +9,7 @@ import {
   type AiChatMessage,
 } from '../shared/AiReadingBlocks';
 import { ExternalAiShareButtons } from '../shared/ExternalAiShareButtons';
+import { BuiltinAiControls, BuiltinAiProfileSelect } from '../shared/BuiltinAiProfileSelect';
 
 export interface FortuneAiReportSectionProps {
   aiReady: boolean;
@@ -57,6 +58,7 @@ export function FortuneAiReportSection({
           <Sparkles className="size-4 shrink-0 text-primary-strong" aria-hidden="true" />
           <strong className="text-[14px] font-semibold text-foreground">AI 提示词</strong>
         </div>
+        <BuiltinAiProfileSelect recoveryOnly />
 
         <CopyButton
           variant="primary"
@@ -115,9 +117,10 @@ export function FortuneAiReportSection({
         )}
       >
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Bot className="size-4 text-primary-strong" aria-hidden="true" />
             <strong className="text-[14px] font-semibold text-foreground">AI 运势对话</strong>
+            <BuiltinAiControls disabled={aiStreaming || computing} />
             {aiStatus ? (
               <span className="text-xs text-muted-foreground">{aiStatus}</span>
             ) : null}

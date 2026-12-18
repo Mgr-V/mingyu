@@ -5,7 +5,7 @@ import {
   activateWebAiProfile, clearWebAiConfig, deleteWebAiProfile, saveWebAiProfile, loadWebAiProfiles, getActiveWebAiProfileId,
   diagnoseWebAiConnection, fetchBuiltinAiStatus, isWebAiConfigured, isWebAiEnabled, isWebAiStorageChange,
   getWebAiMode, setWebAiMode, requireCurrentWebAiMode, readCustomWebAiConfig, changeWebAiDraftBaseUrl, normalizeWebAiDraft,
-  readBuiltinAiToken, setBuiltinAiToken, WEB_AI_CHANGED_EVENT, WebAiProfileLimitError, type BuiltinAiStatus, type WebAiMode,
+  readBuiltinAiProfiles, readBuiltinAiToken, setBuiltinAiToken, WEB_AI_CHANGED_EVENT, WebAiProfileLimitError, type BuiltinAiStatus, type WebAiMode,
 } from '../../web/web-ai';
 import { Button } from '../../components/ui/button';
 import { Check } from 'lucide-react';
@@ -61,7 +61,14 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
   }, [saved.mode, saved.token]);
 
   React.useEffect(() => {
+    let builtinProfiles = readBuiltinAiProfiles();
     const sync = () => {
+      // Background discovery must not cancel an unrelated custom-provider test.
+      const nextProfiles = readBuiltinAiProfiles();
+      if (nextProfiles !== builtinProfiles) {
+        builtinProfiles = nextProfiles;
+        if (getWebAiMode() === 'custom') return false;
+      }
       const cancelled = invalidateRequests();
       setSaved(readSavedConfig());
       return cancelled;
@@ -167,8 +174,7 @@ export function WebAiConfigForm({ compact = false }: WebAiConfigFormProps) {
     if (!setWebAiMode(mode, mode === 'builtin' ? true : undefined)) return storageFailure();
     setSaved(readSavedConfig());
     if (mode === 'builtin') {
-      const name = builtinStatus.model ? `（${builtinStatus.model}）` : '';
-      say(`已切换站内内置 AI${name}`, 'good');
+      say('已切换站内内置 AI', 'good');
     }
   };
   const saveToken = () => {

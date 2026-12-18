@@ -3,6 +3,7 @@ import { Button } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import { isWebAiConfigured } from '../../../web/web-ai';
 import { AiFollowupComposer, AiFollowUpSuggestions, AiMessageList } from './AiReadingBlocks';
+import { BuiltinAiEffortSelect } from './BuiltinAiProfileSelect';
 import { renderChartReadingHeader } from './chart-reading-header';
 import type { ReadingPanelProps } from './chart-reading-panel-types';
 import { useChartReadingController } from './useChartReadingController';
@@ -88,17 +89,20 @@ export function ChartAiReadingPanel(props: ReadingPanelProps) {
             variant={variant} stopPropagationOnEnter
             inputId={isResult ? 'ai-question' : undefined} sendId={isResult ? 'ai-ask' : undefined}
             stopId={isResult ? 'ai-stop' : undefined}
-            leftAction={inspiration ? (
-              <Button
-                type="button" variant="ghost" size="xs" aria-label="问题灵感" title="问题灵感"
-                className="h-7.5 rounded-full px-2.5 text-xs font-semibold text-primary-strong hover:bg-accent"
-                disabled={isStreaming || !ready}
-                onClick={openInspiration}
-              >
-                <Sparkles size={14} aria-hidden="true" />
-                <span>问题灵感</span>
-              </Button>
-            ) : null}
+            leftAction={<>
+              <BuiltinAiEffortSelect disabled={isStreaming} />
+              {inspiration && (
+                <Button
+                  type="button" variant="ghost" size="xs" aria-label="问题灵感" title="问题灵感"
+                  className="h-7.5 rounded-full px-2.5 text-xs font-semibold text-primary-strong hover:bg-accent"
+                  disabled={isStreaming || !ready}
+                  onClick={openInspiration}
+                >
+                  <Sparkles size={14} aria-hidden="true" />
+                  <span>问题灵感</span>
+                </Button>
+              )}
+            </>}
           />
         </div>
       </section>

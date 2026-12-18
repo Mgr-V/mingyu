@@ -1,6 +1,7 @@
 import aiProviderPresets from './ai-provider-presets.json';
 import { applyStorageChanges, onStorageChange, requireBrowserStorage, setStorageValue, storageChanges } from './browser-storage';
-import { BUILTIN_AI_BASE_URL, builtinAiTokenHeaders, type AiConfig } from '../ai';
+import { BUILTIN_AI_BASE_URL, builtinAiTokenHeaders, type AiConfig, type BuiltinAiEffort, type BuiltinAiProfile } from '../ai';
+export type { BuiltinAiEffort, BuiltinAiProfile } from '../ai';
 import { warnDev } from '../lib/dev-log';
 
 export type AiProviderPreset = { id: string; label: string; baseUrl: string; modelHint: string };
@@ -10,6 +11,8 @@ export const WEB_AI_STORAGE_KEYS = {
   enabled: 'mingyu.v2.ai.webEnabled',
   mode: 'mingyu.v2.ai.mode',
   builtinToken: 'mingyu.v2.ai.builtinToken',
+  builtinProfileId: 'mingyu.v2.ai.builtinProfileId',
+  builtinEfforts: 'mingyu.v2.ai.builtinEfforts',
   baseUrl: 'mingyu.v2.ai.baseUrl',
   apiKey: 'mingyu.v2.ai.apiKey',
   credentials: 'mingyu.v2.ai.credentials',
@@ -173,6 +176,57 @@ export function setWebAiMode(mode: WebAiMode, enabled?: boolean): boolean {
 
 export const readBuiltinAiToken = () => readAiSetting('builtinToken') ?? '';
 
+// The server owns the list. Local choices remain separate from custom credentials.
+let builtinProfiles: readonly BuiltinAiProfile[] = [];
+export const readBuiltinAiProfiles = () => builtinProfiles;
+
+export function updateBuiltinAiProfiles(profiles: readonly BuiltinAiProfile[]) {
+  if (JSON.stringify(profiles) === JSON.stringify(builtinProfiles)) return;
+  builtinProfiles = profiles;
+  notifyWebAiChanged();
+}
+
+export function getActiveBuiltinAiProfile(): BuiltinAiProfile | undefined {
+  const id = readAiSetting('builtinProfileId');
+  return id === null ? builtinProfiles[0] : builtinProfiles.find(profile => profile.id === id);
+}
+
+function effortChoices(): Record<string, { model: string; effort: BuiltinAiEffort }> {
+  try {
+    const choices = JSON.parse(readAiSetting('builtinEfforts') || '{}');
+    if (choices && typeof choices === 'object' && !Array.isArray(choices)) return choices;
+  } catch { /* Invalid preferences should never block a reading. */ }
+  return {};
+}
+
+export function readBuiltinAiEffort(): BuiltinAiEffort {
+  const profile = getActiveBuiltinAiProfile();
+  if (!profile?.efforts || getWebAiMode() !== 'builtin') return 'default';
+  const choice = effortChoices()[profile.id];
+  return choice?.model === profile.model && profile.efforts.includes(choice.effort) ? choice.effort : 'default';
+}
+
+export function setBuiltinAiEffort(effort: BuiltinAiEffort): boolean {
+  const profile = getActiveBuiltinAiProfile();
+  if (!profile || getWebAiMode() !== 'builtin' || (effort !== 'default' && !profile.efforts?.includes(effort))) return false;
+  const choices = effortChoices();
+  if (effort === 'default') delete choices[profile.id];
+  else choices[profile.id] = { model: profile.model, effort };
+  return commitWebAiValues(() => [[WEB_AI_STORAGE_KEYS.builtinEfforts,
+    Object.keys(choices).length ? JSON.stringify(choices) : null]]);
+}
+
+export function activateBuiltinAiProfile(id: string): BuiltinAiProfile {
+  const selected = builtinProfiles.find(profile => profile.id === id);
+  if (!selected) throw new Error('此 AI 方案已停用，请刷新后重新选择。');
+  if (!commitWebAiValues(() => [
+    [WEB_AI_STORAGE_KEYS.builtinProfileId, selected.id],
+    [WEB_AI_STORAGE_KEYS.mode, 'builtin'],
+    [WEB_AI_STORAGE_KEYS.enabled, 'true'],
+  ])) throw new Error(AI_STORAGE_ERROR);
+  return selected;
+}
+
 export function setBuiltinAiToken(value: string): boolean {
   const token = builtinAiTokenHeaders(value)['x-mingyu-ai-token'];
   return commitWebAiValues(() => [[WEB_AI_STORAGE_KEYS.builtinToken, token ?? null]]);
@@ -190,11 +244,16 @@ export function isWebAiEnabled(): boolean {
 }
 
 export function isWebAiConfigured(cfg: AiConfig = readWebAiConfig()): boolean {
-  return getWebAiMode() === 'builtin' || hasCustomProvider(cfg);
+  if (getWebAiMode() !== 'builtin') return hasCustomProvider(cfg);
+  // Wait for the server to verify a saved model/effort pair before auto-start.
+  if (!builtinProfiles.length) return !readAiSetting('builtinEfforts');
+  return !!getActiveBuiltinAiProfile();
 }
 
 export function isChatAgentConfigured(cfg: AiConfig = readWebAiConfig()): boolean {
-  return cfg.baseUrl.trim() !== BUILTIN_AI_BASE_URL && hasCustomProvider(cfg);
+  return cfg.baseUrl.trim() === BUILTIN_AI_BASE_URL
+    ? !!(cfg.builtinProfileId && cfg.builtinTools)
+    : hasCustomProvider(cfg);
 }
 
 const hasCustomProvider = (cfg: AiConfig) => Boolean(getWebAiProviderOrigin(cfg.baseUrl) && cfg.model.trim());
@@ -229,7 +288,18 @@ export function readWebAiConfig(): AiConfig {
 export function resolveWebAiRequestConfig(config: Pick<AiConfig, 'baseUrl' | 'apiKey' | 'model'>): AiConfig {
   if (config.baseUrl.trim() !== BUILTIN_AI_BASE_URL) return config;
   const builtinToken = readBuiltinAiToken();
-  return { ...config, ...(builtinToken ? { builtinToken } : {}) };
+  const selected = getActiveBuiltinAiProfile();
+  // Keep sending the explicit ID even before discovery finishes. The Worker
+  // rejects stale IDs instead of forwarding a question to the default API.
+  const id = selected?.id ?? readAiSetting('builtinProfileId');
+  const effort = readBuiltinAiEffort();
+  return {
+    ...config,
+    ...(builtinToken ? { builtinToken } : {}),
+    ...(id !== null ? { builtinProfileId: id } : {}),
+    ...(selected && { model: selected.model, builtinTools: selected.tools }),
+    ...(effort !== 'default' && { builtinEffort: effort }),
+  };
 }
 
 export function readCustomWebAiConfig(): AiConfig {
@@ -292,7 +362,8 @@ export function commitWebAiValues(prepare: (storage: Storage) => readonly AiStor
 export function clearWebAiValues(): AiStorageWrite[] {
   const keys = WEB_AI_STORAGE_KEYS;
   return [[keys.baseUrl, null], [keys.apiKey, null], [keys.credentials, null], [keys.model, null],
-    [keys.activeProfileId, null], [keys.enabled, null], [keys.mode, 'custom']];
+    [keys.activeProfileId, null], [keys.builtinProfileId, null], [keys.builtinEfforts, null],
+    [keys.enabled, null], [keys.mode, 'custom']];
 }
 
 export function configWrites(patch: Partial<AiConfig>, storage: Storage): AiStorageWrite[] {

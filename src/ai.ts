@@ -8,11 +8,30 @@ export {
   type AgentApiMessage, type AgentToolCall, type AgentToolDefinition, type StreamAgentCallbacks, type StreamAgentTurnResult,
 } from './lib/ai-completion';
 export type AiMessage = { role: 'system' | 'user' | 'assistant'; content: string; submittedAt?: string };
-export type AiConfig = { baseUrl: string; apiKey?: string; builtinToken?: string; model: string };
+export const BUILTIN_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type BuiltinAiEffort = 'default' | typeof BUILTIN_EFFORTS[number];
+export type BuiltinAiProfile = {
+  id: string; name: string; model: string; tools: boolean; efforts?: readonly BuiltinAiEffort[];
+};
+export type AiConfig = {
+  baseUrl: string; apiKey?: string; model: string;
+  builtinToken?: string; builtinProfileId?: string; builtinTools?: boolean; builtinEffort?: BuiltinAiEffort;
+};
 export const BUILTIN_AI_BASE_URL = 'builtin://site';
+export const BUILTIN_AI_SLOT_COUNT = 12;
+export function isBuiltinProfileId(id: unknown): id is string {
+  return typeof id === 'string' && /^[1-9]\d?$/.test(id) && Number(id) <= BUILTIN_AI_SLOT_COUNT;
+}
 export const BUILTIN_CHAT_REQUEST_BYTES = 1024 * 1024;
 export const BUILTIN_CHAT_MAX_RAW_MESSAGES = 128;
 const BUILTIN_CONNECT_TIMEOUT_MS = 85_000;
+export function extendedReasoning(effort?: BuiltinAiEffort) {
+  return effort === 'high' || effort === 'xhigh' || effort === 'max';
+}
+
+function builtinTimeouts(config: AiConfig): [number, number?] {
+  return extendedReasoning(config.builtinEffort) ? [175_000, 120_000] : [BUILTIN_CONNECT_TIMEOUT_MS];
+}
 const MAX_BUILTIN_MESSAGES = 32;
 export class BuiltinChatSizeError extends DomainError {
   constructor(message: string) {
@@ -70,6 +89,12 @@ export function normalizeAgentProviderOrigin(value: unknown): AgentProviderOrigi
   if (!isJsonObject(value)) return;
   const { baseUrl, model } = value;
   if (typeof baseUrl !== 'string' || baseUrl.length > 4096 || typeof model !== 'string' || model.length > 512 || !model.trim()) return;
+  // Keep provider-specific reasoning and tool signatures scoped to the chosen
+  // slot and model, without exposing a provider URL in the browser's history.
+  const prefix = BUILTIN_AI_BASE_URL + '/';
+  const id = baseUrl === BUILTIN_AI_BASE_URL ? value.builtinProfileId
+    : baseUrl.startsWith(prefix) ? baseUrl.slice(prefix.length) : undefined;
+  if (isBuiltinProfileId(id)) return { baseUrl: prefix + id, model: model.trim() };
   try {
     const url = parseBaseUrl(baseUrl);
     const canonicalBaseUrl = url.origin + url.pathname.replace(/\/+$/, '');
@@ -120,6 +145,14 @@ function serializeCompletionRequest(body: object): string {
   return JSON.stringify({ ...body, stream: true });
 }
 
+function builtinSelection(config: AiConfig) {
+  const effort = config.builtinEffort;
+  return {
+    profileId: config.builtinProfileId,
+    ...(effort && effort !== 'default' && { effort }),
+  };
+}
+
 function completionRequest(body: object, apiKey?: string, builtin = false, builtinToken?: string): RequestInit {
   return {
     method: 'POST',
@@ -148,7 +181,10 @@ export async function streamChat(
     role,
     content: role === 'user' && submittedAt ? `${content}\n\n【本次发送时间（UTC）】\n${submittedAt}` : content,
   }));
-  const body = { messages: outbound, ...(builtin ? {} : { model: config.model.trim() }) };
+  const body = {
+    messages: outbound,
+    ...(builtin ? builtinSelection(config) : { model: config.model.trim() }),
+  };
   if (builtin) {
     const envelopeBytes = new TextEncoder().encode(serializeCompletionRequest({ ...body, messages: [] })).byteLength - 2;
     body.messages = fitBuiltinChatMessages(outbound, BUILTIN_CHAT_REQUEST_BYTES - envelopeBytes);
@@ -161,7 +197,7 @@ export async function streamChat(
     signal,
     fetcher,
     false,
-    builtin ? BUILTIN_CONNECT_TIMEOUT_MS : undefined,
+    ...(builtin ? builtinTimeouts(config) : [] as const),
   );
   return result;
 }
@@ -177,7 +213,13 @@ export async function streamAgentCompletion(
 ): Promise<StreamAgentTurnResult> {
   if (!messages.length) throw new Error('对话消息不能为空。');
   if (config.baseUrl.trim() === BUILTIN_AI_BASE_URL) {
-    throw new Error('站内内置 AI 仅支持盘面与运势解读，多轮工具对话请配置支持工具调用的自定义模型接口。');
+    if (!config.builtinTools || !config.builtinProfileId) {
+      throw new Error('多轮工具对话需要选择支持工具调用的 AI 方案。');
+    }
+    const init = completionRequest({
+      ...builtinSelection(config), agent: true, enableTools: tools.length > 0, messages,
+    }, undefined, true, config.builtinToken);
+    return decodeCompletion('/api/ai/chat', init, callbacks, signal, fetcher, true, ...builtinTimeouts(config));
   }
   if (!config.model.trim()) throw new Error('请填写模型名称。');
   const init = completionRequest({

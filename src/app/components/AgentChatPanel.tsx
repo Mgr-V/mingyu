@@ -166,7 +166,7 @@ export function AgentChatPanel({
         <strong className="truncate text-sm font-extrabold text-foreground">{session.title || '新对话'}</strong>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        {profiles.length >= 2 && <React.Suspense fallback={null}>
+        {!isBuiltinMode && profiles.length >= 2 && <React.Suspense fallback={null}>
           <Select aria-label="切换模型配置" size="sm" value={activeProfileId ?? ''} disabled={isRunning}
             className="w-auto max-w-37 font-semibold" onValueChange={(id) => {
               try {
