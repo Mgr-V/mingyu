@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { createMemoryStorage, setGlobal } from '../fixtures/browser';
+import { streamAgentCompletion, streamChat } from '../../src/ai';
 import { createHookRunner, findProps } from './react-harness';
 import { mountSingleReading } from './reading-panel-harness';
 import { WebAiConfigForm } from '../../src/app/components/WebAiConfigForm';
@@ -9,7 +10,7 @@ import {
   BuiltinAiControls, BuiltinAiEffortSelect, BuiltinAiProfileSelect,
 } from '../../src/app/components/shared/BuiltinAiProfileSelect';
 import {
-  activateBuiltinAiProfile, readBuiltinAiEffort, setWebAiMode, updateBuiltinAiProfiles,
+  activateBuiltinAiProfile, readBuiltinAiEffort, readWebAiConfig, setWebAiMode, updateBuiltinAiProfiles,
   type BuiltinAiProfile,
 } from '../../src/web/web-ai';
 
@@ -33,8 +34,8 @@ function setup(t: TestContext, profiles: BuiltinAiProfile[] = [gpt, deepseek]) {
     runner.render(() => BuiltinAiEffortSelect(props));
 }
 
-const select = (tree: unknown) => {
-  const props = findProps(tree, props => props['aria-label'] === '思考强度');
+const select = (tree: unknown, label = '思考强度') => {
+  const props = findProps(tree, props => props['aria-label'] === label);
   assert.ok(props);
   return props;
 };
@@ -97,6 +98,65 @@ test('仅在当前模型有可选档位且符合对话能力时显示思考强�
   updateBuiltinAiProfiles([deepseek]);
   assert.ok(setWebAiMode('custom'));
   assert.equal(render(), null);
+});
+
+test('中转别名手动选格式后可随时调档，默认不传参数，解读和工具对话都带上所选格式', async t => {
+  const render = setup(t, [{ id: '1', name: '日常', model: 'gateway/Custom AI', tools: true }]);
+  const format = () => select(render({ fullWidth: true }), '思考参数格式');
+  const levels = () => select(render()).options.map((item: { value: string }) => item.value);
+  const sent: Record<string, unknown>[] = [];
+  const fetcher: typeof fetch = async (url, init) => {
+    assert.equal(url, '/api/ai/chat');
+    sent.push(JSON.parse(String(init?.body)));
+    return Response.json({ choices: [{ message: { content: '模拟回复' }, finish_reason: 'stop' }] });
+  };
+  const messages = [{ role: 'user' as const, content: '测试' }];
+  const ask = () => streamChat(readWebAiConfig(), messages, () => {}, undefined, fetcher);
+  assert.equal(format().value, 'auto');
+  assert.equal(render(), null);
+  format().onValueChange('gpt');
+  assert.deepEqual(levels(), ['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+  await ask();
+  select(render()).onValueChange('xhigh');
+  assert.equal(readWebAiConfig().builtinEffortApi, 'gpt');
+  await ask();
+  format().onValueChange('deepseek');
+  assert.deepEqual(levels(), ['default', 'none', 'low', 'high', 'max']);
+  assert.equal(select(render()).value, 'default');
+  select(render({ toolsOnly: true })).onValueChange('none');
+  await streamAgentCompletion(readWebAiConfig(), messages, [], {}, undefined, fetcher);
+  format().onValueChange('auto');
+  assert.equal(render(), null);
+  await ask();
+  assert.deepEqual(sent.map(({ effortApi, effort, agent }) => [effortApi, effort, agent]), [
+    [undefined, undefined, undefined], ['gpt', 'xhigh', undefined],
+    ['deepseek', 'none', true], [undefined, undefined, undefined],
+  ]);
+  assert.ok(sent.every(body => body.profileId === '1' && !Object.hasOwn(body, 'model')));
+});
+
+test('手动格式按方案和原始型号隔离，禁用或已过期的选择不能覆盖新设置', t => {
+  const alias = { id: '2', name: '中转', model: 'model-a', tools: false };
+  const render = setup(t, [gpt, alias, { ...alias, id: '3' }]);
+  const format = (disabled = false) => select(render({ fullWidth: true, disabled }), '思考参数格式');
+  assert.equal(findProps(render({ fullWidth: true }), p => p['aria-label'] === '思考参数格式'), undefined);
+  activateBuiltinAiProfile('2');
+  format(true).onValueChange('deepseek');
+  assert.equal(format().value, 'auto');
+  format().onValueChange('gpt');
+  select(render()).onValueChange('high');
+  assert.equal(render({ toolsOnly: true }), null);
+  activateBuiltinAiProfile('3');
+  assert.equal(format().value, 'auto');
+  activateBuiltinAiProfile('2');
+  assert.equal(format().value, 'gpt');
+  assert.equal(select(render()).value, 'high');
+  const previous = format();
+  updateBuiltinAiProfiles([{ ...alias, model: 'model-b' }]);
+  previous.onValueChange('deepseek');
+  assert.equal(format().value, 'auto');
+  assert.equal(readBuiltinAiEffort(), 'default');
+  assert.equal(readWebAiConfig().builtinEffortApi, undefined);
 });
 
 test('单盘首次解读默认不指定强度，追问读取刚切换的等级，生成时禁用选择', async t => {

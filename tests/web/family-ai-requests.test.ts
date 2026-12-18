@@ -4,10 +4,11 @@ import { createMemoryStorage, setGlobal } from '../fixtures/browser';
 import { normalizeAgentProviderOrigin, streamChat } from '../../src/ai';
 import family from '../../src/family/worker';
 import { runAgentTurn } from '../../src/web/web-agent';
+import { TURN_HISTORY_PREFIX } from '../../src/web/web-agent-context';
 import {
   activateBuiltinAiProfile, clearWebAiConfig, fetchBuiltinAiStatus, getCachedBuiltinAiModel,
   isWebAiConfigured, readBuiltinAiEffort, readBuiltinAiProfiles, readWebAiConfig, setBuiltinAiEffort, setWebAiMode, updateBuiltinAiProfiles,
-  WEB_AI_STORAGE_KEYS,
+  setBuiltinEffortApi, WEB_AI_STORAGE_KEYS,
 } from '../../src/web/web-ai';
 
 const first = { id: '1', model: 'daily', name: '日常', tools: false };
@@ -68,12 +69,44 @@ test('恢复思考偏好前确认型号和支持范围，模型变更或用户�
   assert.equal(storage.getItem(WEB_AI_STORAGE_KEYS.builtinEfforts), null);
 });
 
+test('工具对话识别 DeepSeek 变体和手动格式，仅在需要时补全历史推理字段', async t => {
+  browser(t);
+  const sent: Record<string, unknown>[] = [];
+  setGlobal(t, 'fetch', async (path: string, init: RequestInit) => {
+    assert.equal(path, '/api/ai/chat');
+    const body = JSON.parse(String(init.body));
+    sent.push(body.messages.find((message: { role: string }) => message.role === 'assistant'));
+    return Response.json({ choices: [{ message: { content: '已继续' }, finish_reason: 'stop' }] });
+  });
+  const previous = { role: 'assistant' as const, content: '上一轮回复' };
+  const user = TURN_HISTORY_PREFIX + JSON.stringify({ text: '上一轮问题', attachedCaseIds: [] });
+  const turn = () => runAgentTurn({
+    userText: '继续', attachedCase: null, callbacks: { onAssistantUpdate() {} },
+    priorApiHistory: [{ role: 'user', content: user }, previous],
+  });
+  updateBuiltinAiProfiles([{ ...second, model: 'gateway/DeepSeek V4 Pro', efforts: ['high', 'none'] }]);
+  assert.equal(setBuiltinEffortApi('gpt'), false);
+  await turn();
+  updateBuiltinAiProfiles([second]);
+  assert.ok(setBuiltinEffortApi('deepseek'));
+  assert.ok(setBuiltinAiEffort('high'));
+  await turn();
+  assert.ok(setBuiltinAiEffort('none'));
+  await turn();
+  assert.ok(setBuiltinEffortApi('gpt'));
+  assert.ok(setBuiltinAiEffort('high'));
+  await turn();
+  const withReasoning = { ...previous, reasoning_content: '' };
+  assert.deepEqual(sent, [withReasoning, withReasoning, previous, previous]);
+  assert.equal(Object.hasOwn(previous, 'reasoning_content'), false);
+});
+
 test('从家庭登录到 GPT 解读和 DeepSeek 工具对话，各轮使用指定方案和思考强度', async t => {
   browser(t);
   const site = 'https://family.example';
   const env = {
     FAMILY_PASSWORD: 'fixture-password', AI_BUILTIN_ENABLED: 'true',
-    AI_MODEL: 'gpt-5.4', AI_BASE_URL: 'https://one.example/v1', AI_API_KEY: 'fixture-one',
+    AI_MODEL: 'GPT-6.3 Astra', AI_BASE_URL: 'https://one.example/v1', AI_API_KEY: 'fixture-one',
     AI_MODEL_2: 'deepseek-flash', AI_BASE_URL_2: 'https://two.example/v1', AI_API_KEY_2: 'fixture-two', AI_TOOLS_2: 'true',
     ASSETS: { fetch: async () => new Response(null, { status: 404 }) },
   };
@@ -104,6 +137,7 @@ test('从家庭登录到 GPT 解读和 DeepSeek 工具对话，各轮使用指�
     return new Response(`data: ${JSON.stringify(frame)}\n\ndata: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } });
   });
   assert.equal((await fetchBuiltinAiStatus()).profiles?.length, 2);
+  assert.deepEqual(readBuiltinAiProfiles()[0].efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
   const ask = () => streamChat(readWebAiConfig(), [{ role: 'user', content: '测试' }], () => {});
   assert.ok(setBuiltinAiEffort('xhigh'));
   await ask();

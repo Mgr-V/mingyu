@@ -1,6 +1,7 @@
 import { readJsonRecord } from './browser-storage';
 import {
   AGENT_TOOL_CALL_LIMIT_FINISH_REASON,
+  BUILTIN_AI_BASE_URL,
   isInterruptedAgentFinishReason,
   MAX_AGENT_TOOL_CALLS_PER_ROUND,
   normalizeAgentProviderOrigin,
@@ -11,6 +12,7 @@ import {
   type AiConfig,
   type StreamAgentTurnResult,
 } from '../ai';
+import { builtinModelKey, isDeepSeekEffortModel } from '../lib/builtin-model';
 import type { PersonalCase } from './workspace/case-codec';
 import { readWebAiConfig } from './web-ai';
 import type { AgentHistoryMessage, AgentToolTrace } from './web-agent-storage';
@@ -79,6 +81,16 @@ function assistantApiMessage(turn: StreamAgentTurnResult, withTools = false): Ag
   };
 }
 
+function needsToolReasoning(cfg: AiConfig): boolean {
+  if (cfg.builtinEffort === 'none') return false;
+  if (cfg.baseUrl.trim() !== BUILTIN_AI_BASE_URL) {
+    return /(?:^|\/)deepseek-(?:reasoner|v4-pro|v4-flash(?:-vision-exp)?|flash)$/i.test(cfg.model.trim());
+  }
+  if (cfg.builtinEffortApi) return cfg.builtinEffortApi === 'deepseek';
+  const key = builtinModelKey(cfg.model);
+  return key === 'deepseek-reasoner' || isDeepSeekEffortModel(key);
+}
+
 export async function runAgentTurn(params: {
   userText: string;
   priorApiHistory: readonly AgentHistoryMessage[];
@@ -93,8 +105,7 @@ export async function runAgentTurn(params: {
   signal?.throwIfAborted();
   const cfg = params.config ?? readWebAiConfig();
   const origin = normalizeAgentProviderOrigin(cfg);
-  const requiresToolReasoning = cfg.builtinEffort !== 'none'
-    && /(?:^|\/)deepseek-(?:reasoner|v4-pro|v4-flash(?:-vision-exp)?|flash)$/i.test(cfg.model.trim());
+  const requiresToolReasoning = needsToolReasoning(cfg);
   const localRouterHint = await buildLocalRouterHintForAgent(params.userText);
   signal?.throwIfAborted();
   const readAllowedCaseIds = () => {

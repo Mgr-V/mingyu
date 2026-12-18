@@ -36,7 +36,7 @@ function fixture(t: TestContext, failures = 0) {
 }
 
 function assertDefault(payload: Record<string, unknown>) {
-  for (const field of ['effort', 'reasoning_effort', 'reasoning', 'thinking']) {
+  for (const field of ['effort', 'effortApi', 'reasoning_effort', 'reasoning', 'thinking']) {
     assert.equal(Object.hasOwn(payload, field), false, field);
   }
 }
@@ -48,6 +48,70 @@ test('站内方案只公布模型实际支持的非默认思考档位', async t 
   const { profiles } = await response.json();
   assert.deepEqual(profiles.map((p: { efforts?: string[] }) => p.efforts), [gpt, deepseek, deepseek, undefined]);
   assert.doesNotMatch(JSON.stringify(profiles), /fixture-|\.example/);
+  assert.equal(requests.length, 0);
+});
+
+test('识别带空格或其他分隔符的型号，状态和上游请求保留原始模型 ID', async t => {
+  const { env, status, post, send } = fixture(t);
+  const astra = ['low', 'medium', 'high', 'xhigh', 'max'];
+  for (const model of ['GPT-6.3 Astra', 'GPT6.3Astra', 'gPt_6.3__ASTRA', 'openai/GPT‑6.3  Astra-2026-12-01']) {
+    env.AI_MODEL = model;
+    const { profiles } = await (await status()).json();
+    assert.equal(profiles[0].model, model);
+    assert.deepEqual(profiles[0].efforts, astra, model);
+    assert.equal((await post({ effort: 'none' })).status, 400);
+    const payload = await send({ effort: 'max' });
+    assert.equal(payload.model, model);
+    assert.equal(payload.reasoning_effort, 'max');
+    assert.equal(payload.max_completion_tokens, 2048);
+  }
+  env.AI_MODEL = 'gateway/DeepSeek V4 Pro';
+  const { profiles } = await (await status()).json();
+  assert.deepEqual(profiles[0].efforts, deepseek);
+  const payload = await send({ effort: 'low' });
+  assert.equal(payload.model, env.AI_MODEL);
+  assert.deepEqual(payload.thinking, { type: 'enabled' });
+  assert.equal(payload.reasoning_effort, 'low');
+});
+
+test('中转站别名手动选择 GPT 后只使用服务端配置，备用模型独立判断档位', async t => {
+  const { env, send, requests } = fixture(t, 3);
+  env.AI_MODEL_4 = 'gateway/Fast Tier';
+  env.AI_FALLBACK_MODEL_4 = 'alias-b,DeepSeek V4 Pro,GPT-6.3 Astra';
+  await send({
+    profileId: '4', effortApi: 'gpt', effort: 'high', model: 'client-model',
+    baseUrl: 'https://client.example/v1', apiKey: 'client-key', max_tokens: 99999,
+  });
+  for (const request of requests) {
+    assert.equal(request.url, 'https://four.example/v1/chat/completions');
+    assert.equal(request.headers.get('authorization'), 'Bearer fixture-other');
+  }
+  const [primary, other, ds, gptBackup] = await Promise.all(requests.map(r => r.json()));
+  assert.deepEqual([primary.model, other.model, ds.model, gptBackup.model],
+    ['gateway/Fast Tier', 'alias-b', 'DeepSeek V4 Pro', 'GPT-6.3 Astra']);
+  for (const body of [primary, gptBackup]) {
+    assert.equal(body.reasoning_effort, 'high');
+    assert.equal(body.max_completion_tokens, 2048);
+    assert.equal(body.effortApi, undefined);
+    assert.equal(body.thinking, undefined);
+  }
+  for (const body of [other, ds]) {
+    assertDefault(body);
+    assert.equal(body.max_tokens, 2048);
+  }
+});
+
+test('仅未知型号可以手动选择协议，空档位、非法协议或不兼容的档位不请求上游', async t => {
+  const { post, requests } = fixture(t);
+  const manual = { profileId: '4', effortApi: 'deepseek', effort: 'high' };
+  for (const body of [
+    ...[null, false, 1, {}, ['gpt'], '', 'other', '__proto__'].map(effortApi => ({ ...manual, effortApi })),
+    ...[undefined, 'default', 'medium', 'xhigh'].map(effort => ({ ...manual, effort })),
+    { ...manual, profileId: '1' }, { ...manual, profileId: '2', effortApi: 'gpt' },
+    { ...manual, profileId: '1', effortApi: 'gpt', effort: 'max' },
+  ]) {
+    assert.equal((await post(body)).status, 400, JSON.stringify(body));
+  }
   assert.equal(requests.length, 0);
 });
 
@@ -166,7 +230,7 @@ test('即使两个协议都有 high 档位，切换协议时也不把首选模�
 });
 
 test('DeepSeek 工具对话关闭思考时去除历史推理，保留成组工具调用和工具结果', async t => {
-  const { send } = fixture(t);
+  const { send, env } = fixture(t);
   const call = { type: 'function', id: 'call-1', function: { name: 'list_methods', arguments: '{}' } };
   const assistant = { role: 'assistant', content: null, tool_calls: [call] };
   const tool = { role: 'tool', tool_call_id: call.id, content: '["bazi"]' };
@@ -180,4 +244,9 @@ test('DeepSeek 工具对话关闭思考时去除历史推理，保留成组工�
   assert.deepEqual(disabled.thinking, { type: 'disabled' });
   assert.equal(disabled.reasoning_effort, undefined);
   assert.equal(disabled.tool_choice, 'auto');
+  env.AI_MODEL_2 = 'gateway/思考模型';
+  for (const [effort, expected] of [['high', enabled], ['none', disabled]] as const) {
+    const manual = await send({ ...body, effortApi: 'deepseek', effort });
+    assert.deepEqual(manual, { ...expected, model: env.AI_MODEL_2 });
+  }
 });

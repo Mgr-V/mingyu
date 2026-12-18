@@ -10,12 +10,18 @@ export {
 export type AiMessage = { role: 'system' | 'user' | 'assistant'; content: string; submittedAt?: string };
 export const BUILTIN_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type BuiltinAiEffort = 'default' | typeof BUILTIN_EFFORTS[number];
+export const EFFORTS_BY_API = { gpt: BUILTIN_EFFORTS, deepseek: ['none', 'low', 'high', 'max'] } as const;
+export type BuiltinEffortApi = keyof typeof EFFORTS_BY_API;
+export function isBuiltinEffortApi(value: unknown): value is BuiltinEffortApi {
+  return value === 'gpt' || value === 'deepseek';
+}
 export type BuiltinAiProfile = {
   id: string; name: string; model: string; tools: boolean; efforts?: readonly BuiltinAiEffort[];
 };
 export type AiConfig = {
   baseUrl: string; apiKey?: string; model: string;
   builtinToken?: string; builtinProfileId?: string; builtinTools?: boolean; builtinEffort?: BuiltinAiEffort;
+  builtinEffortApi?: BuiltinEffortApi;
 };
 export const BUILTIN_AI_BASE_URL = 'builtin://site';
 export const BUILTIN_AI_SLOT_COUNT = 12;
@@ -149,7 +155,7 @@ function builtinSelection(config: AiConfig) {
   const effort = config.builtinEffort;
   return {
     profileId: config.builtinProfileId,
-    ...(effort && effort !== 'default' && { effort }),
+    ...(effort && effort !== 'default' && { effort, effortApi: config.builtinEffortApi }),
   };
 }
 

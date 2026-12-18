@@ -1,6 +1,9 @@
 import aiProviderPresets from './ai-provider-presets.json';
 import { applyStorageChanges, onStorageChange, requireBrowserStorage, setStorageValue, storageChanges } from './browser-storage';
-import { BUILTIN_AI_BASE_URL, builtinAiTokenHeaders, type AiConfig, type BuiltinAiEffort, type BuiltinAiProfile } from '../ai';
+import {
+  BUILTIN_AI_BASE_URL, builtinAiTokenHeaders, EFFORTS_BY_API, isBuiltinEffortApi,
+  type AiConfig, type BuiltinAiEffort, type BuiltinAiProfile, type BuiltinEffortApi,
+} from '../ai';
 export type { BuiltinAiEffort, BuiltinAiProfile } from '../ai';
 import { warnDev } from '../lib/dev-log';
 
@@ -191,7 +194,9 @@ export function getActiveBuiltinAiProfile(): BuiltinAiProfile | undefined {
   return id === null ? builtinProfiles[0] : builtinProfiles.find(profile => profile.id === id);
 }
 
-function effortChoices(): Record<string, { model: string; effort: BuiltinAiEffort }> {
+type EffortChoice = { model: string; effort: BuiltinAiEffort; api?: BuiltinEffortApi };
+
+function effortChoices(): Record<string, EffortChoice> {
   try {
     const choices = JSON.parse(readAiSetting('builtinEfforts') || '{}');
     if (choices && typeof choices === 'object' && !Array.isArray(choices)) return choices;
@@ -199,21 +204,38 @@ function effortChoices(): Record<string, { model: string; effort: BuiltinAiEffor
   return {};
 }
 
-export function readBuiltinAiEffort(): BuiltinAiEffort {
-  const profile = getActiveBuiltinAiProfile();
-  if (!profile?.efforts || getWebAiMode() !== 'builtin') return 'default';
-  const choice = effortChoices()[profile.id];
-  return choice?.model === profile.model && profile.efforts.includes(choice.effort) ? choice.effort : 'default';
+export function readBuiltinEffortSettings() {
+  const profile = getWebAiMode() === 'builtin' ? getActiveBuiltinAiProfile() : undefined;
+  const choice = profile && effortChoices()[profile.id];
+  const saved = choice && choice.model === profile?.model ? choice : undefined;
+  // Server-provided capabilities take precedence if an alias becomes recognizable.
+  const api = !profile?.efforts?.length && isBuiltinEffortApi(saved?.api) ? saved.api : undefined;
+  const levels: readonly BuiltinAiEffort[] | undefined = api ? EFFORTS_BY_API[api] : profile?.efforts;
+  const effort = saved && saved.api === api && levels?.includes(saved.effort) ? saved.effort : 'default';
+  return { profile, api, levels, effort };
+}
+
+export const readBuiltinAiEffort = () => readBuiltinEffortSettings().effort;
+
+function saveEffort(profile: BuiltinAiProfile, effort: BuiltinAiEffort, api?: BuiltinEffortApi) {
+  const choices = effortChoices();
+  if (effort === 'default' && !api) delete choices[profile.id];
+  else choices[profile.id] = { model: profile.model, effort, api };
+  return commitWebAiValues(() => [[WEB_AI_STORAGE_KEYS.builtinEfforts,
+    Object.keys(choices).length ? JSON.stringify(choices) : null]]);
+}
+
+export function setBuiltinEffortApi(next: string): boolean {
+  const { profile, api } = readBuiltinEffortSettings();
+  if (!profile || profile.efforts?.length || (next !== 'auto' && !isBuiltinEffortApi(next))) return false;
+  const format = next === 'auto' ? undefined : next;
+  return api === format || saveEffort(profile, 'default', format);
 }
 
 export function setBuiltinAiEffort(effort: BuiltinAiEffort): boolean {
-  const profile = getActiveBuiltinAiProfile();
-  if (!profile || getWebAiMode() !== 'builtin' || (effort !== 'default' && !profile.efforts?.includes(effort))) return false;
-  const choices = effortChoices();
-  if (effort === 'default') delete choices[profile.id];
-  else choices[profile.id] = { model: profile.model, effort };
-  return commitWebAiValues(() => [[WEB_AI_STORAGE_KEYS.builtinEfforts,
-    Object.keys(choices).length ? JSON.stringify(choices) : null]]);
+  const { profile, api, levels } = readBuiltinEffortSettings();
+  if (!profile || (effort !== 'default' && !levels?.includes(effort))) return false;
+  return saveEffort(profile, effort, api);
 }
 
 export function activateBuiltinAiProfile(id: string): BuiltinAiProfile {
@@ -292,13 +314,14 @@ export function resolveWebAiRequestConfig(config: Pick<AiConfig, 'baseUrl' | 'ap
   // Keep sending the explicit ID even before discovery finishes. The Worker
   // rejects stale IDs instead of forwarding a question to the default API.
   const id = selected?.id ?? readAiSetting('builtinProfileId');
-  const effort = readBuiltinAiEffort();
+  const { effort, api } = readBuiltinEffortSettings();
   return {
     ...config,
     ...(builtinToken ? { builtinToken } : {}),
     ...(id !== null ? { builtinProfileId: id } : {}),
     ...(selected && { model: selected.model, builtinTools: selected.tools }),
     ...(effort !== 'default' && { builtinEffort: effort }),
+    ...(api && effort !== 'default' && { builtinEffortApi: api }),
   };
 }
 

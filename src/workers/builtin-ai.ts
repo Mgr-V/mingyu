@@ -15,7 +15,7 @@ import {
 import { MAX_AI_STREAM_BYTES, proxyEventStream } from './builtin-ai-stream';
 import { builtinProviders } from './builtin-ai-profiles';
 import { prepareBuiltinAgent } from './builtin-ai-agent';
-import { completionOptions, reasoningPolicy, selectedEffort } from './builtin-ai-effort';
+import { completionOptions, reasoningPolicy, selectedReasoning } from './builtin-ai-effort';
 
 export { isBuiltinAiConfigured, parseHttpOrigin, type BuiltinAiEnvironment };
 
@@ -63,7 +63,8 @@ export async function handleBuiltinAi(
   if (error) return respondError(error);
   try {
     const body = (await readBody(request)) as {
-      messages?: unknown; max_tokens?: unknown; profileId?: unknown; agent?: unknown; enableTools?: unknown; effort?: unknown;
+      messages?: unknown; max_tokens?: unknown; profileId?: unknown; agent?: unknown; enableTools?: unknown;
+      effort?: unknown; effortApi?: unknown;
     };
     const rawMessages = body?.messages;
     if (!Array.isArray(rawMessages)) {
@@ -79,8 +80,7 @@ export async function handleBuiltinAi(
     }
     const agent = body.agent === true;
     if (agent && !provider.profile.tools) throw new DomainError('FORBIDDEN', '此方案未开启工具对话。');
-    const policy = reasoningPolicy(provider.profile.model);
-    const effort = selectedEffort(policy, body.effort);
+    const { policy, effort } = selectedReasoning(provider.profile.model, body.effort, body.effortApi);
     const prefix = env.AI_SYSTEM_PROMPT?.trim() ?? '';
     const outbound = agent
       ? prepareBuiltinAgent(rawMessages, prefix, body.enableTools === true, effort !== 'none' && policy?.api !== 'gpt')
@@ -107,6 +107,7 @@ export async function handleBuiltinAi(
       if (deadline.aborted || remainingMs <= 0) break;
 
       const candidateModel = candidates[index];
+      const candidatePolicy = index === 0 ? policy : reasoningPolicy(candidateModel);
       const hasNext = index < candidates.length - 1;
       const useStream = streamMode === 'stream' || (streamMode === 'fallback-stream' && !hasNext);
       const attemptTimeoutMs = (useStream ? PRIMARY_ATTEMPT_TIMEOUT_MS : PRIMARY_NONSTREAM_TIMEOUT_MS) * multiplier;
@@ -135,7 +136,7 @@ export async function handleBuiltinAi(
               model: candidateModel,
               ...outbound,
               stream: useStream,
-              ...completionOptions(policy, reasoningPolicy(candidateModel), effort, maxTokens, temperature),
+              ...completionOptions(policy, candidatePolicy, effort, maxTokens, temperature),
             }),
             redirect: 'manual',
             signal: attemptSignal,

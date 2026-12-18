@@ -2,7 +2,7 @@ import { Select } from '../../../components/ui/select';
 import { toast } from '../../../components/ui/toast';
 import {
   activateBuiltinAiProfile, getActiveBuiltinAiProfile, getWebAiMode, readBuiltinAiProfiles,
-  readBuiltinAiEffort, setBuiltinAiEffort, type BuiltinAiEffort,
+  readBuiltinEffortSettings, setBuiltinAiEffort, setBuiltinEffortApi, type BuiltinAiEffort,
 } from '../../../web/web-ai';
 import { useWebAiSettings } from './useStreamingChartReading';
 
@@ -28,12 +28,35 @@ const effortLabels: Record<BuiltinAiEffort, string> = {
 };
 
 export function BuiltinAiEffortSelect({ disabled, toolsOnly, fullWidth }: BuiltinControlProps) {
-  const { profile, effort } = useWebAiSettings(() => ({
-    profile: getWebAiMode() === 'builtin' ? getActiveBuiltinAiProfile() : undefined,
-    effort: readBuiltinAiEffort(),
-  }));
-  if (!profile?.efforts?.length || (toolsOnly && !profile.tools)) return null;
-  const levels: BuiltinAiEffort[] = ['default', ...profile.efforts];
+  const { profile, effort, api, levels: available } = useWebAiSettings(readBuiltinEffortSettings);
+  if (!profile || (toolsOnly && !profile.tools)) return null;
+  const canChange = () => {
+    const current = readBuiltinEffortSettings();
+    return !disabled && current.profile === profile && current.api === api;
+  };
+  const format = fullWidth && !profile.efforts?.length ? (
+    <div className="grid min-w-0 gap-1 text-xs text-content-secondary">
+      <span className="font-semibold">思考参数格式</span>
+      <Select
+        aria-label="思考参数格式"
+        size="sm"
+        className="w-full"
+        disabled={disabled}
+        value={api ?? 'auto'}
+        options={[
+          { value: 'auto', label: '自动（跟随服务商）' },
+          { value: 'gpt', label: 'GPT 兼容' },
+          { value: 'deepseek', label: 'DeepSeek 兼容' },
+        ]}
+        onValueChange={next => {
+          if (canChange() && !setBuiltinEffortApi(next)) toast.error('思考参数格式未保存，请重新选择。');
+        }}
+      />
+      <span>未识别此模型。按服务商支持的格式手动选择后，可调节思考强度。若请求失败，请改回自动。</span>
+    </div>
+  ) : null;
+  if (!available?.length) return format;
+  const levels: BuiltinAiEffort[] = ['default', ...available];
   const select = (
     <Select
       aria-label="思考强度"
@@ -47,19 +70,20 @@ export function BuiltinAiEffortSelect({ disabled, toolsOnly, fullWidth }: Builti
       }))}
       onValueChange={next => {
         const level = levels.find(value => value === next);
-        if (disabled || !level || getWebAiMode() !== 'builtin' || getActiveBuiltinAiProfile()?.id !== profile.id) return;
+        if (!level || !canChange()) return;
         if (!setBuiltinAiEffort(level)) toast.error('思考强度未保存，请重新选择。');
       }}
     />
   );
   if (!fullWidth) return select;
-  return (
+  return <>
+    {format}
     <div className="grid min-w-0 gap-1 text-xs text-content-secondary">
       <span className="font-semibold">思考强度</span>
       {select}
       <span>默认跟随模型设置。较高的思考强度可能增加等待时间和费用。</span>
     </div>
-  );
+  </>;
 }
 
 export function BuiltinAiControls(props: BuiltinControlProps) {
