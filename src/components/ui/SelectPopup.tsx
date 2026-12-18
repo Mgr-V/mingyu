@@ -7,6 +7,7 @@ import type { DropdownPositionResult, SelectOptionItem } from './select-utils';
 
 export interface SelectPopupProps {
   isPhoneSheet: boolean;
+  wrapLabels?: boolean;
   menuPos: DropdownPositionResult | null;
   popupRef: React.MutableRefObject<HTMLDivElement | null>;
   menuRef: React.MutableRefObject<HTMLDivElement | null>;
@@ -31,6 +32,7 @@ export interface SelectPopupProps {
  */
 export function SelectPopup({
   isPhoneSheet,
+  wrapLabels,
   menuPos,
   popupRef,
   menuRef,
@@ -70,7 +72,9 @@ export function SelectPopup({
           }}
           onClick={() => onSelect(option)}
         >
-          <span className="ui-custom-select-option-label">{option.label}</span>
+          <span className={cn('ui-custom-select-option-label', wrapLabels && 'whitespace-normal wrap-anywhere')}>
+            {option.label}
+          </span>
           {isSelected ? <Check className="ui-custom-select-check" aria-hidden="true" /> : null}
         </button>
       );
@@ -123,7 +127,7 @@ export function SelectPopup({
         bottom: menuPos.bottom !== undefined ? `${menuPos.bottom}px` : undefined,
         left: `${menuPos.left}px`,
         minWidth: `${menuPos.minWidth}px`,
-        maxWidth: `${menuPos.maxWidth}px`,
+        maxWidth: wrapLabels ? `min(360px, 100vw - ${menuPos.left + 8}px)` : `${menuPos.maxWidth}px`,
         maxHeight: `${menuPos.maxHeight}px`,
         pointerEvents: 'auto',
       }}

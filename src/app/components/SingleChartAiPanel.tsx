@@ -1,6 +1,4 @@
 import * as React from 'react';
-import { Select, toast } from '../../components/ui/index';
-import { activateWebAiProfile, getActiveWebAiProfileId, loadWebAiProfiles } from '../../web/web-ai';
 import type { SynastryRelationship } from '../../systems/focus-presets';
 import type { InspirationContextMode, InspirationMethod } from '../../web/workspace/inspiration-library-data';
 import type { ChartFollowUp } from './shared/AiReadingBlocks';
@@ -14,7 +12,6 @@ import {
   readChartReadingMemoryWithFallback,
   saveChartReadingMemory,
 } from './shared/chart-reading-persistence';
-import { useWebAiSettings } from './shared/useStreamingChartReading';
 
 export type SingleChartFollowUpItem = ChartFollowUp;
 
@@ -55,9 +52,6 @@ export function SingleChartAiPanel({
     () => readChartReadingMemoryWithFallback(recordKey, promptKey),
     [promptKey, recordKey],
   );
-  const { profiles, activeProfileId } = useWebAiSettings(() => ({
-    profiles: loadWebAiProfiles(), activeProfileId: getActiveWebAiProfileId(),
-  }));
 
   return (
     <ChartAiReadingPanel
@@ -85,19 +79,6 @@ export function SingleChartAiPanel({
       }}
       onSave={(savedMemory, saveKey) => saveChartReadingMemory(saveKey ?? readingKey, savedMemory)}
       onExport={exportChartReadingMarkdown}
-      headerActions={profiles.length >= 2 ? (
-        <Select aria-label="切换模型配置" size="sm" value={activeProfileId ?? ''}
-          options={profiles.map(({ id, name }) => ({ value: id, label: name }))}
-          onValueChange={(id) => {
-            try {
-              const profile = activateWebAiProfile(id);
-              if (profile) toast.success(`已切换至方案「${profile.name}」。`);
-            } catch {
-              toast.error('AI 方案切换失败，请检查浏览器存储。');
-            }
-          }}
-        />
-      ) : undefined}
     >
       {children}
     </ChartAiReadingPanel>

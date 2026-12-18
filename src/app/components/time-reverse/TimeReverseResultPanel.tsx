@@ -120,7 +120,8 @@ export function TimeReverseResultPanel({
           />
         )}
         {(visibleMessages.length > 0 || isStreaming) && <AiFollowupComposer value={followupDraft} onChange={onChangeFollowupDraft}
-          onSend={onSendFollowup} onStop={onStopStreaming} streaming={isStreaming} sendDisabled={!followupDraft.trim()}
+          onSend={onSendFollowup} onStop={onStopStreaming} streaming={isStreaming} controlsDisabled={isComputing}
+          sendDisabled={!followupDraft.trim() || isComputing}
           sendLabel="继续核对" placeholder="回答 AI 的验证问题，或继续补充某个年份发生的事（Enter 发送，Shift+Enter 换行）…" />}
       </div> : <div className="grid gap-2">
         <pre className="m-0 max-h-105 overflow-auto rounded-xl border border-border bg-popover p-3.5 font-sans text-[13px] leading-relaxed whitespace-pre-wrap wrap-break-word text-card-foreground">

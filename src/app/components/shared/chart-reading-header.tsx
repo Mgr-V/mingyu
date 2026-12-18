@@ -2,10 +2,7 @@ import * as React from 'react';
 import { Check, Copy, Maximize2, Minimize2, RotateCcw, Settings2 } from 'lucide-react';
 import { BUILTIN_AI_BASE_URL, type AiConfig } from '../../../ai';
 import { Button, CopyButton } from '../../../components/ui/index';
-import { cn } from '../../../lib/utils';
-import { formatWebAiModelLabel } from '../../../web/web-ai';
 import type { AiChatMessage } from './AiReadingBlocks';
-import { BuiltinAiProfileSelect, readBuiltinAiChoice } from './BuiltinAiProfileSelect';
 import { MOBILE_TOPBAR_LEFT_CLASS, MOBILE_TOPBAR_TITLE_CLASS, MobileBackButton } from './MobileTopBar';
 import type { ChartReadingCopyAction, ChartReadingExpandAction } from './ChartAiReadingPanel';
 
@@ -46,10 +43,6 @@ export function renderChartReadingHeader({
   onConfigure,
 }: ChartReadingHeaderParams): React.ReactNode {
   const builtin = config.baseUrl === BUILTIN_AI_BASE_URL;
-  const showChoice = builtin && !!readBuiltinAiChoice();
-  const profileControl = builtin
-    ? showChoice && <BuiltinAiProfileSelect disabled={isStreaming} />
-    : headerActions;
   return (
     <div className="ai-chat-headbar @container flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-border/70 pb-1.5">
       <div className={MOBILE_TOPBAR_LEFT_CLASS}>
@@ -60,19 +53,12 @@ export function renderChartReadingHeader({
             className="min-[680px]:hidden"
           />
         ) : null}
-        {onBackToBoard && !profileControl ? (
-          <strong className={cn(MOBILE_TOPBAR_TITLE_CLASS, 'min-[680px]:hidden')}>AI 解读</strong>
-        ) : null}
-        {!showChoice && <span className={cn(
-          'ai-chat-model-badge truncate text-xs font-bold text-foreground',
-          onBackToBoard && 'max-[679px]:hidden',
-        )}>
-          {formatWebAiModelLabel(config, builtinModel)}
-        </span>}
-        {profileControl}
+        <strong className={MOBILE_TOPBAR_TITLE_CLASS}>
+          {builtin && !config.builtinProfileId && builtinModel ? builtinModel : 'AI 解读'}
+        </strong>
+        {!builtin && headerActions}
       </div>
-      <div className={cn('ai-headbar-actions inline-flex shrink-0 flex-nowrap items-center gap-1',
-        showChoice && '@max-[440px]:gap-0.5 @max-[440px]:[&_button]:px-1')}>
+      <div className="ai-headbar-actions inline-flex shrink-0 flex-nowrap items-center gap-1 @max-[440px]:gap-0.5 @max-[440px]:[&_button]:px-1">
         {!isStreaming && visible.length > 0 ? (
           <>
             <Button
@@ -85,7 +71,7 @@ export function renderChartReadingHeader({
               onClick={onRestart}
             >
               <RotateCcw className="size-3.5" aria-hidden="true" />
-              <span className={showChoice ? '@max-[440px]:sr-only' : undefined}>重解</span>
+              <span className="@max-[440px]:sr-only">重解</span>
             </Button>
             {onExport ? (
               <Button type="button" variant="ghost" size="xs" onClick={() => onExport(visible)}>导出</Button>

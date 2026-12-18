@@ -1,19 +1,10 @@
 import { WorkspaceSkeleton } from './WorkspaceSkeleton';
-import { toast } from '../../components/ui/toast';
 import * as React from 'react';
 import { Bot, Sparkles } from 'lucide-react';
 import type { PersonalCase } from '../../web/workspace/cases-store';
 import { BUILTIN_AI_BASE_URL } from '../../ai';
 import type { AgentChatSession, AgentToolTrace } from '../../web/web-agent';
-import {
-  activateWebAiProfile,
-  getActiveWebAiProfileId,
-  isChatAgentConfigured,
-  loadWebAiProfiles,
-  readWebAiConfig,
-  subscribeWebAiConfig,
-  type AiConfigProfile,
-} from '../../web/web-ai';
+import { isChatAgentConfigured, readWebAiConfig, subscribeWebAiConfig } from '../../web/web-ai';
 import { cn } from '../../lib/utils';
 import { useAgentChatViewport } from '../hooks/useAgentChatViewport';
 import { useCopyFeedback } from '../hooks/useCopyFeedback';
@@ -24,8 +15,6 @@ export type { LocalAgentApplyPayload };
 
 const AgentChatMessages = React.lazy(() => import('../views/AgentChatMessages')
   .then(({ AgentChatMessages }) => ({ default: AgentChatMessages })));
-const Select = React.lazy(() => import('../../components/ui/select')
-  .then(({ Select }) => ({ default: Select })));
 
 export interface AgentChatPanelProps {
   variant: 'home-hero' | 'full-page';
@@ -67,8 +56,7 @@ export function AgentChatPanel({
   const [isLocalRouting, setIsLocalRouting] = React.useState(false);
   const [localRoutingNotice, setLocalRoutingNotice] = React.useState('');
   const { copiedId: copiedMsgId, copy: handleCopy } = useCopyFeedback();
-  const [profiles, setProfiles] = React.useState<AiConfigProfile[]>(() => loadWebAiProfiles());
-  const [activeProfileId, setActiveProfileId] = React.useState<string | null>(() => getActiveWebAiProfileId());
+  const [aiConfig, setAiConfig] = React.useState(readWebAiConfig);
   const [composerFocused, setComposerFocused] = React.useState(false);
   const mountedRef = React.useRef(true);
 
@@ -77,11 +65,10 @@ export function AgentChatPanel({
   }, []);
 
   React.useEffect(() => {
-    const sync = () => {
-      setProfiles(loadWebAiProfiles());
-      setActiveProfileId(getActiveWebAiProfileId());
-    };
-    return subscribeWebAiConfig(sync);
+    const sync = () => setAiConfig(readWebAiConfig());
+    const unsubscribe = subscribeWebAiConfig(sync);
+    sync();
+    return unsubscribe;
   }, []);
 
   React.useEffect(() => {
@@ -89,7 +76,6 @@ export function AgentChatPanel({
     setLocalRoutingNotice('');
   }, [session.id]);
 
-  const aiConfig = readWebAiConfig();
   const isBuiltinMode = aiConfig.baseUrl.trim() === BUILTIN_AI_BASE_URL;
   const configured = isChatAgentConfigured(aiConfig);
   const isHomeHero = variant === 'home-hero';
@@ -164,21 +150,6 @@ export function AgentChatPanel({
           <Bot className="size-3.5" aria-hidden="true" />
         </span>
         <strong className="truncate text-sm font-extrabold text-foreground">{session.title || '新对话'}</strong>
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {!isBuiltinMode && profiles.length >= 2 && <React.Suspense fallback={null}>
-          <Select aria-label="切换模型配置" size="sm" value={activeProfileId ?? ''} disabled={isRunning}
-            className="w-auto max-w-37 font-semibold" onValueChange={(id) => {
-              try {
-                const profile = activateWebAiProfile(id);
-                if (profile) setActiveProfileId(profile.id);
-              } catch (error) {
-                toast.error(error instanceof Error ? error.message : '切换模型配置失败，请检查浏览器存储。');
-              }
-            }}>
-            {profiles.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-          </Select>
-        </React.Suspense>}
       </div>
     </div>}
     {!hasHero && <React.Suspense fallback={<WorkspaceSkeleton variant="chat" />}>

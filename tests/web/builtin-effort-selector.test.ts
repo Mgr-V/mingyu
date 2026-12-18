@@ -6,6 +6,8 @@ import { streamAgentCompletion, streamChat } from '../../src/ai';
 import { createHookRunner, findProps } from './react-harness';
 import { mountSingleReading } from './reading-panel-harness';
 import { WebAiConfigForm } from '../../src/app/components/WebAiConfigForm';
+import { AiComposerControls } from '../../src/app/components/shared/AiComposerControls';
+import { AiFollowupComposer } from '../../src/app/components/shared/AiReadingBlocks';
 import {
   BuiltinAiControls, BuiltinAiEffortSelect, BuiltinAiProfileSelect,
 } from '../../src/app/components/shared/BuiltinAiProfileSelect';
@@ -85,7 +87,7 @@ test('思考强度随方案切换，禁用、过期及不支持的选择均不�
   assert.equal(readBuiltinAiEffort(), 'default');
 });
 
-test('仅在当前模型有可选档位且符合对话能力时显示思考强度', t => {
+test('不支持工具对话时隐藏强度，未知型号仅提供思考参数格式', t => {
   const render = setup(t);
   assert.ok(render({ toolsOnly: true }));
   activateBuiltinAiProfile('2');
@@ -94,7 +96,8 @@ test('仅在当前模型有可选档位且符合对话能力时显示思考强�
   updateBuiltinAiProfiles([gpt]);
   assert.equal(render(), null);
   updateBuiltinAiProfiles([{ ...deepseek, efforts: [] }]);
-  assert.equal(render(), null);
+  assert.equal(findProps(render(), p => p['aria-label'] === '思考强度'), undefined);
+  assert.equal(select(render(), '思考参数格式').triggerLabel, '思考 · 自动');
   updateBuiltinAiProfiles([deepseek]);
   assert.ok(setWebAiMode('custom'));
   assert.equal(render(), null);
@@ -113,8 +116,8 @@ test('中转别名手动选格式后可随时调档，默认不传参数，解�
   const messages = [{ role: 'user' as const, content: '测试' }];
   const ask = () => streamChat(readWebAiConfig(), messages, () => {}, undefined, fetcher);
   assert.equal(format().value, 'auto');
-  assert.equal(render(), null);
-  format().onValueChange('gpt');
+  select(render(), '思考参数格式').onValueChange('gpt');
+  assert.equal(format().value, 'gpt');
   assert.deepEqual(levels(), ['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
   await ask();
   select(render()).onValueChange('xhigh');
@@ -126,7 +129,7 @@ test('中转别名手动选格式后可随时调档，默认不传参数，解�
   select(render({ toolsOnly: true })).onValueChange('none');
   await streamAgentCompletion(readWebAiConfig(), messages, [], {}, undefined, fetcher);
   format().onValueChange('auto');
-  assert.equal(render(), null);
+  assert.equal(select(render(), '思考参数格式').value, 'auto');
   await ask();
   assert.deepEqual(sent.map(({ effortApi, effort, agent }) => [effortApi, effort, agent]), [
     [undefined, undefined, undefined], ['gpt', 'xhigh', undefined],
@@ -172,9 +175,12 @@ test('单盘首次解读默认不指定强度，追问读取刚切换的等级�
     });
   });
   const reading = mountSingleReading(t, '模拟盘面');
+  const input = createHookRunner();
+  t.after(input.dispose);
   const control = () => {
-    const composer = findProps(reading.view(), p => p.inputId === 'ai-question');
-    return findProps(composer?.leftAction, (_, type) => type === BuiltinAiEffortSelect);
+    const composer = findProps(reading.view(), p => p.inputId === 'ai-question')!;
+    const tree = input.render(() => AiFollowupComposer(composer as Parameters<typeof AiFollowupComposer>[0]));
+    return findProps(tree, (_, type) => type === AiComposerControls);
   };
   reading.start();
   assert.equal(control()?.disabled, true);

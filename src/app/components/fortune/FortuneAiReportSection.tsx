@@ -9,7 +9,7 @@ import {
   type AiChatMessage,
 } from '../shared/AiReadingBlocks';
 import { ExternalAiShareButtons } from '../shared/ExternalAiShareButtons';
-import { BuiltinAiControls, BuiltinAiProfileSelect } from '../shared/BuiltinAiProfileSelect';
+import { BuiltinAiProfileSelect } from '../shared/BuiltinAiProfileSelect';
 
 export interface FortuneAiReportSectionProps {
   aiReady: boolean;
@@ -120,7 +120,6 @@ export function FortuneAiReportSection({
           <div className="flex flex-wrap items-center gap-2">
             <Bot className="size-4 text-primary-strong" aria-hidden="true" />
             <strong className="text-[14px] font-semibold text-foreground">AI 运势对话</strong>
-            <BuiltinAiControls disabled={aiStreaming || computing} />
             {aiStatus ? (
               <span className="text-xs text-muted-foreground">{aiStatus}</span>
             ) : null}
@@ -196,6 +195,7 @@ export function FortuneAiReportSection({
           onSend={onSendFollowup}
           onStop={onStopStreaming}
           streaming={aiStreaming}
+          controlsDisabled={computing}
           sendDisabled={!followupDraft.trim() || !promptText || computing}
           ariaLabel="向 AI 提问本期运势"
           variant="card"

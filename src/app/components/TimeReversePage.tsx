@@ -25,7 +25,7 @@ import { TimeReverseClues } from '../views/TimeReverseClues';
 import type { PersonRole } from './person/person-form-helpers';
 import { buildTimeReverseReadingKey, saveChartReadingMemory } from './shared/chart-reading-persistence';
 import { useStreamingChartReading } from './shared/useStreamingChartReading';
-import { BuiltinAiControls } from './shared/BuiltinAiProfileSelect';
+import { AiComposerControls } from './shared/AiComposerControls';
 import { TimeReverseResultPanel } from './time-reverse/TimeReverseResultPanel';
 import {
   flushTimeReverseStreamSnapshot,
@@ -314,7 +314,7 @@ export function TimeReversePage({
           className="workspace-ui-control min-h-[80px] w-full rounded-xl border border-border bg-card p-3 text-[13.5px] font-normal text-card-foreground" />
       </label>
       <div className="flex flex-wrap items-center gap-2.5">
-        <BuiltinAiControls disabled={isStreaming || isComputing} />
+        <AiComposerControls disabled={isStreaming || isComputing} />
         <Button variant="primary" size="lg" disabled={isComputing || (aiConfigured && isStreaming)}
           onClick={() => void generate(aiConfigured)} className="flex-1 sm:flex-none">
           {aiConfigured ? <Bot className="size-4" aria-hidden="true" /> : <Sparkles className="size-4" aria-hidden="true" />}

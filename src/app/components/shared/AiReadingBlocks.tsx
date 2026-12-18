@@ -5,6 +5,7 @@ import { Button, CopyButton } from '../../../components/ui/index';
 import { cn } from '../../../lib/utils';
 import { AgentMarkdown } from '../AgentMarkdown';
 import { AiReportMessageBody } from './AiReportView';
+import { AiComposerControls } from './AiComposerControls';
 
 export { AiReportMessageBody };
 
@@ -53,7 +54,7 @@ export function useExpandableOverlay(active: boolean, onClose: () => void) {
   React.useEffect(() => {
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
     };
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -201,6 +202,7 @@ export interface AiFollowupComposerProps {
   onStop: () => void;
   streaming: boolean;
   sendDisabled?: boolean;
+  controlsDisabled?: boolean;
   ariaLabel?: string;
   placeholder?: string;
   rows?: number;
@@ -225,6 +227,7 @@ export function AiFollowupComposer({
   onStop,
   streaming,
   sendDisabled = false,
+  controlsDisabled = false,
   ariaLabel = '向 AI 提问',
   placeholder = '继续追问，Enter 发送…',
   rows = 2,
@@ -271,7 +274,8 @@ export function AiFollowupComposer({
       id={sendId}
       disabled={sendDisabled || streaming}
       onClick={onSend}
-      className="h-8 shrink-0 rounded-full px-3"
+      aria-label={sendLabel}
+      className="h-8 shrink-0 rounded-full px-3 @max-[340px]:w-8 @max-[340px]:px-0 @max-[340px]:[&_span]:sr-only"
     >
       {sendLabel}
     </IconLabelButton>
@@ -294,7 +298,7 @@ export function AiFollowupComposer({
   return (
     <div
       className={cn(
-        'flex shrink-0 flex-col gap-1.5 rounded-2xl border border-border bg-card px-3 pt-2.5 pb-2 transition-colors focus-within:border-primary-strong',
+        'flex min-w-0 shrink-0 flex-col gap-1.5 rounded-2xl border border-border bg-card px-3 pt-2.5 pb-2 transition-colors focus-within:border-primary-strong',
         isResult && 'ai-followup-composer',
         isDock && 'live-dock-chat-composer',
       )}
@@ -320,9 +324,10 @@ export function AiFollowupComposer({
           }
         }}
       />
-      <div className="flex items-center justify-between gap-2">
-        {leftAction ? <div className="flex min-w-0 flex-wrap items-center gap-1.5">{leftAction}</div> : <div />}
-        <div className={cn('flex shrink-0 items-center', isDock && 'live-dock-chat-send')}>
+      <div className="@container flex min-w-0 items-center gap-1.5">
+        <AiComposerControls disabled={streaming || controlsDisabled} />
+        {leftAction}
+        <div className={cn('ml-auto flex shrink-0 items-center', isDock && 'live-dock-chat-send')}>
           {actionButton}
         </div>
       </div>

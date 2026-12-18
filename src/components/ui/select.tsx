@@ -30,6 +30,8 @@ export interface SelectProps {
   className?: string;
   style?: React.CSSProperties;
   placeholder?: string;
+  /** Short caption for the selected value. Menu options keep their full labels. */
+  triggerLabel?: string;
   size?: 'sm' | 'md';
   'aria-label'?: string;
   'aria-labelledby'?: string;
@@ -55,6 +57,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
       className,
       style,
       placeholder = '请选择',
+      triggerLabel,
       size = 'md',
       ariaLabel,
       'aria-label': ariaLabelProp,
@@ -79,7 +82,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
 
     const currentValue = isControlled ? String(value) : uncontrolledValue;
     const selectedOption = parsedOptions.find((o) => o.value === currentValue);
-    const displayLabel = selectedOption?.label ?? (currentValue || placeholder);
+    const displayLabel = selectedOption ? triggerLabel ?? selectedOption.label : currentValue || placeholder;
 
     const [open, setOpen] = React.useState(false);
     const [isPhoneSheet, setIsPhoneSheet] = React.useState(false);
@@ -262,6 +265,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
         {showMenu ? (
           <SelectPopup
             isPhoneSheet={isPhoneSheet}
+            wrapLabels={triggerLabel !== undefined}
             menuPos={menuPos}
             popupRef={popupRef}
             menuRef={menuRef}

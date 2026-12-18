@@ -56,7 +56,7 @@ test('工具对话仅提供可使用工具的方案，用户选择前不会自�
   const render = setup(t);
   const select = findProps(render({ toolsOnly: true }), props => !!props.onValueChange)!;
   assert.equal(select.value, '');
-  assert.deepEqual(select.options, [{ value: '2', label: second.name }]);
+  assert.deepEqual(select.options, [{ value: '2', label: 'model-b · 问答' }]);
   assert.equal(isChatAgentConfigured(), false);
   select.onValueChange('2');
   assert.equal(isChatAgentConfigured(), true);
@@ -76,10 +76,11 @@ test('方案被移除后展示可操作的提示，即使只剩一个方案也�
   assert.equal(getActiveBuiltinAiProfile(), undefined);
   select.onValueChange('1');
   assert.equal(getActiveBuiltinAiProfile()?.id, '1');
-  assert.equal(render(), null);
+  assert.equal(findProps(render(), props => !!props.onValueChange)?.triggerLabel, first.model);
+  assert.equal(render({ recoveryOnly: true }), null);
 });
 
-test('单盘与实时解读头部随模式切换，内置和自定义菜单互不混用', t => {
+test('单盘与实时解读头部不重复显示模型菜单，内置模式不混入自定义操作', t => {
   setup(t);
   const header = (isResult: boolean) => renderChartReadingHeader({
     isResult, isStreaming: true, ready: true, config: readWebAiConfig(), visible: [],
@@ -87,13 +88,27 @@ test('单盘与实时解读头部随模式切换，内置和自定义菜单互�
   });
   for (const isResult of [true, false]) {
     const builtin = header(isResult);
-    assert.equal(findProps(builtin, (_, type) => type === BuiltinAiProfileSelect)?.disabled, true);
+    assert.equal(findProps(builtin, (_, type) => type === BuiltinAiProfileSelect), undefined);
     assert.equal(findProps(builtin, props => props.title === 'local'), undefined);
   }
   assert.ok(setWebAiMode('custom'));
   const custom = header(true);
   assert.ok(findProps(custom, props => props.title === 'local'));
   assert.equal(findProps(custom, (_, type) => type === BuiltinAiProfileSelect), undefined);
+});
+
+test('菜单展示完整型号与方案名，按钮区分同名模型，旧菜单不能切换到新供应商', t => {
+  const render = setup(t);
+  updateBuiltinAiProfiles([{ ...first, model: 'a/GPT-6.3 Astra' }, { ...second, model: 'b/GPT-6.3 Astra' }]);
+  const select = () => findProps(render(), props => !!props.onValueChange)!;
+  const old = select();
+  assert.equal(old.triggerLabel, '1 · GPT-6.3 Astra');
+  assert.deepEqual(old.options.map((o: { label: string }) => o.label), ['a/GPT-6.3 Astra · 日常', 'b/GPT-6.3 Astra · 问答']);
+  old.onValueChange('2');
+  assert.equal(select().triggerLabel, '2 · GPT-6.3 Astra');
+  updateBuiltinAiProfiles([first, second]);
+  old.onValueChange('1');
+  assert.equal(getActiveBuiltinAiProfile()?.id, '2');
 });
 
 test('首轮解读和追问使用各自选择的站内方案，已发送的消息保留原方案与模型', async t => {
