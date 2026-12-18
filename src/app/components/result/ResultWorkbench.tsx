@@ -268,8 +268,8 @@ export function ResultWorkbench({
           </div>
         ) : null}
       </div>
-      {!hidden && dock && !(immersive && ai) && <ResultMobileDock assistantOpen={immersive} assistantLabel={ai ? 'AI 解读' : '提示词'}
-        onSelect={selectMobileAssistant} action={<button type="button" className={resultDockCopyClass}
+      {!hidden && dock && !(immersive && ai) && <ResultMobileDock assistantOpen={immersive} aiReady={ai}
+        onSelect={selectMobileAssistant} copyAction={<button type="button" className={resultDockCopyClass}
           disabled={share.disabled} onClick={() => void share.copy()}>
           {share.copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
           {share.copied ? '已复制' : '复制提示词'}

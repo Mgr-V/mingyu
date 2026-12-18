@@ -236,9 +236,9 @@ export function LivePromptAiDock({
           />
         )}
       </aside>
-      <ResultMobileDock live assistantOpen={mobileView === 'assistant'} assistantLabel={aiReady ? 'AI 解读' : '提示词'}
+      <ResultMobileDock live assistantOpen={mobileView === 'assistant'} aiReady={aiReady}
         onSelect={(open) => selectMobileView(open ? 'assistant' : 'board')}
-        action={<CopyButton className={resultDockCopyClass} text={prompt} label="复制提示词" disabled={!prompt}
+        copyAction={<CopyButton className={resultDockCopyClass} text={prompt} label="复制提示词" disabled={!prompt}
           toastSuccess="已复制专属提示词" toastError="复制失败，请展开提示词预览后复制" onCopied={onUserEngage} />} />
     </div>
   );

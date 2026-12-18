@@ -38,6 +38,7 @@ import { HomePage } from '../../src/app/components/HomePage';
 import { LivePromptAiDock } from '../../src/app/components/LivePromptAiDock';
 import { SingleChartAiPanel } from '../../src/app/components/SingleChartAiPanel';
 import { ChartAiReadingPanel } from '../../src/app/components/shared/ChartAiReadingPanel';
+import { ResultMobileDock } from '../../src/app/components/shared/ResultMobileDock';
 import { FortuneAiReportSection } from '../../src/app/components/fortune/FortuneAiReportSection';
 import { TimeReversePage } from '../../src/app/components/TimeReversePage';
 import { TimeReverseResultPanel } from '../../src/app/components/time-reverse/TimeReverseResultPanel';
@@ -693,8 +694,22 @@ describe("home router and ai panel", () => {
     assert.ok(dockExportHtml.includes('aria-label="配置 AI"'));
   });
 
+  test('手机盘面底栏只有一个 AI解读 按钮，点击打开已有解读面板', () => {
+    const selections: boolean[] = [];
+    const dock = ResultMobileDock({
+      aiReady: true, assistantOpen: false, onSelect: (open) => selections.push(open),
+      copyAction: createElement('button', null, '复制提示词'),
+    });
+    const html = renderToStaticMarkup(dock);
+    assert.equal(html.match(/<button\b/g)?.length, 1);
+    const button = findProps(dock, (props, type) => type === 'button' && props.children === 'AI解读');
+    assert.ok(button);
+    button.onClick();
+    assert.deepEqual(selections, [true]);
+  });
+
   for (const enabled of [true, false]) {
-    test(enabled ? '启用 AI 后显示对话与复制按钮' : '关闭 AI 后保留完整提示词和预览', (t) => {
+    test(enabled ? '启用 AI 后占卜底栏直接进入解读，顶部保留复制按钮' : '关闭 AI 后保留完整提示词和预览', (t) => {
       installBrowserEnv(t, enabled);
       const dock = renderToStaticMarkup(createElement(LivePromptAiDock, {
         method: 'liuyao', rawPromptText: '测试六爻提示词', question: '', onChangeQuestion: noop,
@@ -703,8 +718,12 @@ describe("home router and ai panel", () => {
       }));
       for (const label of ['提示词详略', '补充背景', '预览提示词']) assert.equal(dock.includes(label), !enabled, label);
       assert.ok(dock.includes(enabled ? 'AI 对话' : '专属提示词'));
+      const mobileDock = dock.split('data-testid="divination-mobile-dock"')[1];
+      assert.ok(mobileDock);
+      assert.equal(mobileDock.includes('>AI解读<'), enabled);
+      assert.equal(mobileDock.includes('复制提示词'), !enabled);
       if (enabled) {
-        assert.ok(dock.includes('复制提示词'));
+        assert.ok(dock.includes('aria-label="复制提示词"'));
         assert.ok(!dock.includes('补充性别 / 出生日期'));
       }
 
